@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "career-workspace"
+version = "0.0.1"
+description = "A local-first job search and document workspace."
+readme = "README.md"
+requires-python = ">=3.13,<3.14"
+license = "MIT"
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
+dependencies = [
+    "fastapi==0.143.0",
+    "uvicorn==0.54.0",
+    "pydantic==2.14.1",
+    "httpx==0.28.1",
+    "psutil==7.2.2",
+    "pdfplumber==0.11.10",
+    "pypdf==6.20.1",
+    "reportlab==4.5.1",
+    "lxml==6.1.3",
+]
+
+[project.optional-dependencies]
+desktop = ["pywebview==6.2.1"]
+dev = ["pytest==9.1.1", "python-docx==1.2.0"]
+
+[project.scripts]
+career-workspace = "career_workspace.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+career_workspace = ["web/*"]
+resume_engine = ["fonts/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-ra"

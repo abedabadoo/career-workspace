@@ -1,0 +1,89 @@
+"""Public development launcher with an isolated loopback port."""
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+import secrets
+import socket
+import threading
+import time
+import webbrowser
+
+import uvicorn
+
+from career_core.workspace import Workspace, WorkspaceError, default_data_dir
+from .lifecycle import InstanceBusy, InstanceLock
+from .service import create_app
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Career Workspace development launcher")
+    parser.add_argument("--data-dir", type=Path, default=default_data_dir())
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--browser", action="store_true", help="Open in the default browser")
+    mode.add_argument("--serve", action="store_true", help="Run the local service without opening a window")
+    parser.add_argument("--port", type=int, default=0, help=argparse.SUPPRESS)
+    parser.add_argument("--ready-file", type=Path, help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    if not 0 <= args.port <= 65535:
+        parser.error("Invalid local port.")
+    try:
+        workspace = Workspace(args.data_dir)
+        with InstanceLock(workspace.root):
+            return run(workspace, args)
+    except (WorkspaceError, InstanceBusy, OSError) as exc:
+        print(str(exc))
+        return 1
+
+
+def run(workspace: Workspace, args) -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        listener.bind(("127.0.0.1", args.port))
+        listener.listen(128)
+        port = listener.getsockname()[1]
+        origin = f"http://127.0.0.1:{port}"
+        token = secrets.token_urlsafe(32)
+        url = f"{origin}/#launch={token}"
+        app = create_app(workspace, origin, launch_token=token)
+        config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning",
+                                access_log=False, proxy_headers=False)
+        server = uvicorn.Server(config)
+        thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
+        thread.start()
+        deadline = time.monotonic() + 15
+        while not server.started and thread.is_alive() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        if not server.started:
+            server.should_exit = True
+            raise WorkspaceError("The local workspace service could not start.")
+        if args.ready_file:
+            args.ready_file.write_text(json.dumps({"url": url, "origin": origin}), encoding="utf-8")
+        print(f"Career Workspace is running at {origin}/", flush=True)
+        try:
+            if args.browser:
+                webbrowser.open_new_tab(url)
+            elif not args.serve:
+                try:
+                    import webview
+                except ImportError as exc:
+                    raise WorkspaceError("Install the desktop extra or use the browser launcher.") from exc
+                webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
+                webview.settings["ALLOW_DOWNLOADS"] = True
+                webview.create_window("Career Workspace", url, width=1120, height=780, min_size=(680, 520))
+                webview.start(private_mode=True)
+                return 0
+            while thread.is_alive():
+                thread.join(0.5)
+        except KeyboardInterrupt:
+            pass
+        finally:
+            server.should_exit = True
+            thread.join(10)
+            if args.ready_file:
+                args.ready_file.unlink(missing_ok=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

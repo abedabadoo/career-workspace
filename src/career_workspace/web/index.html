@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Career Workspace</title>
+  <link rel="stylesheet" href="/assets/style.css">
+  <script src="/assets/app.js" defer></script>
+</head>
+<body>
+  <div id="connection" class="connection" role="status">
+    <div class="brand-mark">C</div>
+    <h1>Career Workspace</h1>
+    <p id="connectionMessage">Connecting to your local workspace…</p>
+  </div>
+  <div class="shell" id="shell" hidden>
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">C</div>
+        <div class="brand-copy"><strong>Career Workspace</strong><small>LOCAL JOB SEARCH</small></div>
+        <button type="button" class="collapse-button" id="collapseSidebar" title="Collapse sidebar" aria-label="Collapse sidebar" aria-expanded="true">‹</button>
+      </div>
+      <nav aria-label="Workspace" id="navigation">
+        <button type="button" data-view="opportunities" title="Opportunities"><span aria-hidden="true">⌕</span><span class="nav-label">Opportunities</span></button>
+        <button type="button" data-view="applied" title="Applied"><span aria-hidden="true">✓</span><span class="nav-label">Applied</span></button>
+        <button type="button" data-view="resume" title="Resume workspace"><span aria-hidden="true">▤</span><span class="nav-label">Resume workspace</span></button>
+        <button type="button" data-view="profile" title="Profile"><span aria-hidden="true">○</span><span class="nav-label">Profile</span></button>
+        <button type="button" data-view="settings" title="Settings"><span aria-hidden="true">⚙</span><span class="nav-label">Settings</span></button>
+      </nav>
+      <div class="sidebar-bottom">
+        <button type="button" class="update-button" id="sidebarUpdate" title="Check for updates"><span aria-hidden="true">↻</span><span class="nav-label">Check for updates</span></button>
+        <div class="sidebar-status"><span class="status-dot"></span><span class="nav-label">Local workspace connected</span></div>
+        <div class="sidebar-profile nav-label"><strong id="sidebarName">Your profile</strong><small>On this computer</small></div>
+      </div>
+    </aside>
+    <main class="main" id="main">
+      <header class="topbar"><span id="breadcrumb">Workspace</span><span class="build-label">Development build 0.0.1</span></header>
+      <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
+      <section id="wizard" class="wizard panel" hidden aria-labelledby="wizardTitle">
+        <div class="wizard-top"><span class="muted" id="wizardProgress">Step 1 of 4</span><div class="steps" id="wizardSteps" aria-hidden="true"><i></i><i></i><i></i><i></i></div></div>
+        <h1 id="wizardTitle"></h1>
+        <p id="wizardCopy" class="lead"></p>
+        <div id="wizardHardware" class="hardware-grid"></div>
+        <div class="wizard-actions">
+          <button type="button" class="secondary" id="wizardBack">Back</button>
+          <button type="button" class="primary" id="wizardNext">Continue</button>
+        </div>
+      </section>
+      <section id="view-opportunities" class="view" hidden aria-labelledby="opportunitiesTitle">
+        <div class="page-header">
+          <div><h1 id="opportunitiesTitle">Opportunities</h1><p class="lead">Find postings, review their requirements and prepare your application.</p></div>
+          <div class="actions"><button class="secondary" id="searchNow" type="button">Search Greenhouse</button><button class="primary" id="toggleAdd" type="button">+ Add opportunity</button></div>
+        </div>
+        <div class="overview-grid">
+          <div class="metric panel"><span>Available opportunities</span><strong id="opportunityCount">0</strong></div>
+          <div class="metric panel"><span>Applications tracked</span><strong id="appliedCount">0</strong></div>
+          <div class="metric panel"><span>Saved documents</span><strong id="documentCount">0</strong></div>
+        </div>
+        <div class="panel source-panel">
+          <div class="section-heading"><div><h2>Search sources</h2><p class="muted">Direct public Greenhouse boards and manual postings.</p></div><button class="text-button" type="button" data-go="settings">Configure sources</button></div>
+          <div id="sourceResults" class="source-results"></div>
+        </div>
+        <form id="manualJob" class="panel form-panel" hidden>
+          <div class="section-heading"><h2>Add a posting</h2><button type="button" class="text-button" id="cancelAdd">Cancel</button></div>
+          <div class="form-grid">
+            <label class="full">Original job posting URL<input name="url" type="url" required placeholder="https://employer.example/jobs/role"></label>
+            <label>Company<input name="company" required maxlength="250"></label>
+            <label>Position<input name="title" required maxlength="250"></label>
+            <label class="full">Location<input name="location" maxlength="300" placeholder="Remote, hybrid, or a city"></label>
+            <label class="full">Job description<textarea rows="5" name="description" maxlength="40000" placeholder="Paste the posting text if you have it."></textarea></label>
+          </div>
+          <div class="actions form-actions"><button class="primary" type="submit">Save opportunity</button></div>
+        </form>
+        <div class="panel list-panel">
+          <div class="section-heading"><div><h2>Your opportunities</h2><p class="muted">Review the exact posting before applying.</p></div></div>
+          <label class="search-field"><span class="sr-only">Search role or company</span><input id="jobFilter" type="search" placeholder="Search role or company"></label>
+          <div id="opportunityList" class="job-list"></div>
+        </div>
+      </section>
+      <section id="view-applied" class="view" hidden aria-labelledby="appliedTitle">
+        <div class="page-header"><div><h1 id="appliedTitle">Applied</h1><p class="lead">Your submitted applications, recorded by you.</p></div></div>
+        <div class="panel list-panel"><div id="appliedList" class="job-list"></div></div>
+      </section>
+      <section id="view-resume" class="view" hidden aria-labelledby="resumeTitle">
+        <div class="page-header"><div><h1 id="resumeTitle">Resume workspace</h1><p class="lead">Create a checked PDF using your confirmed experience.</p></div></div>
+        <div class="split-grid">
+          <div class="panel form-panel">
+            <h2>Target opportunity</h2>
+            <label>Position<select id="resumeJob"><option value="">General resume</option></select></label>
+            <div id="resumeJobDetails" class="resume-target muted"></div>
+            <div class="divider"></div>
+            <h2>Writing mode</h2>
+            <div class="mode-option"><strong>Verified wording</strong><span>Use your confirmed source statements.</span></div>
+            <p class="muted small">The other writing modes and job-tailored selection are part of the next document milestone.</p>
+            <button class="primary full-width" id="buildResume" type="button">Build checked PDF</button>
+            <p id="resumeBuildStatus" class="muted" role="status" aria-live="polite"></p>
+          </div>
+          <div class="panel form-panel"><h2>Saved PDFs</h2><p class="muted">Open or download a checked version at any time.</p><div id="documentList" class="document-list"></div></div>
+        </div>
+      </section>
+      <section id="view-profile" class="view" hidden aria-labelledby="profileTitle">
+        <div class="page-header"><div><h1 id="profileTitle">Profile</h1><p class="lead">Your source experience, shared across opportunities and documents.</p></div></div>
+        <div class="panel form-panel">
+          <h2>Import a resume</h2><p class="muted">Inspect a PDF, DOCX or pasted text locally. Review the suggested details before saving.</p>
+          <div class="actions"><label class="file-label">Choose PDF or DOCX<input id="importFile" type="file" accept=".pdf,.docx"></label><button id="inspectFile" class="secondary" type="button">Inspect file</button></div>
+          <details class="details"><summary>Paste resume text</summary><textarea id="pasteSource" rows="5" placeholder="Paste your source resume"></textarea><button id="suggestProfile" class="secondary" type="button">Review pasted text</button></details>
+          <details class="details" id="extractedDetails" hidden><summary>Extracted source text</summary><textarea id="extractedText" rows="8" readonly></textarea></details>
+          <p id="importStatus" class="muted" role="status"></p>
+        </div>
+        <form id="profileForm">
+          <div class="panel form-panel">
+            <div class="section-heading"><h2>Personal details</h2><span class="muted">Optional fields can be left empty.</span></div>
+            <div class="form-grid">
+              <label>Name<input name="name" maxlength="150" autocomplete="name"></label>
+              <label>Email<input name="email" type="email" autocomplete="email"></label>
+              <label>Phone<input name="phone" type="tel" autocomplete="tel"></label>
+              <label>Location<input name="location" maxlength="150"></label>
+              <label class="full">LinkedIn or professional link<input name="linkedin" maxlength="300"></label>
+              <label class="full">Availability preference<input name="availability" maxlength="300" placeholder="Optional confirmed availability"></label>
+            </div>
+          </div>
+          <div class="panel form-panel">
+            <div class="section-heading"><h2>Experience</h2><button type="button" class="secondary" id="addRole">+ Add role</button></div>
+            <div id="roleFields"></div>
+          </div>
+          <div class="panel form-panel">
+            <div class="section-heading"><h2>Education</h2><button type="button" class="secondary" id="addEducation">+ Add education</button></div>
+            <div id="educationFields"></div>
+          </div>
+          <div class="panel form-panel">
+            <h2>Skills, certifications and interests</h2>
+            <div class="form-grid">
+              <label class="full">Skills<textarea name="skills" rows="4" placeholder="One skill per line"></textarea></label>
+              <label class="full">Certifications<textarea name="certifications" rows="3" placeholder="One certification per line"></textarea></label>
+              <label class="full">Interests<textarea name="interests" rows="3" placeholder="Optional, one interest per line"></textarea></label>
+            </div>
+          </div>
+          <div class="panel form-panel">
+            <div class="section-heading"><div><h2>Career tracks</h2><p class="muted">Keep related search targets together while using the same experience history.</p></div><button type="button" class="secondary" id="addTrack">+ Add track</button></div>
+            <label class="inline-check"><input type="radio" name="active-track" value="">Use the full source profile</label>
+            <div id="trackFields"></div>
+          </div>
+          <div class="actions form-actions"><button class="primary" type="submit">Save profile</button></div>
+        </form>
+      </section>
+      <section id="view-settings" class="view" hidden aria-labelledby="settingsTitle">
+        <div class="page-header"><div><h1 id="settingsTitle">Settings</h1><p class="lead">Search preferences, local resources, backups and updates.</p></div></div>
+        <form id="preferencesForm" class="panel form-panel">
+          <h2>Search preferences</h2>
+          <p class="muted">Role and location preferences are saved for the upcoming qualification filters. Direct board searches currently list all available openings.</p>
+          <div class="form-grid">
+            <label class="full">Target roles<textarea name="target_titles" rows="4" placeholder="One role per line"></textarea></label>
+            <label>Search location<input name="location" maxlength="150" placeholder="City or state"></label>
+            <label class="inline-check"><input name="include_remote" type="checkbox"> Include remote opportunities</label>
+            <label class="full">Greenhouse board names<textarea name="greenhouse_boards" rows="3" placeholder="One public board identifier per line"></textarea><small>Example format: the company identifier in job-boards.greenhouse.io/company-name/jobs/123. Up to five boards are checked per search in this build.</small></label>
+          </div>
+          <div class="actions form-actions"><button class="primary" type="submit">Save search preferences</button></div>
+        </form>
+        <div class="panel form-panel"><div class="section-heading"><div><h2>Local hardware</h2><p class="muted">Hardware details stay on this computer.</p></div><button class="secondary" id="refreshHardware" type="button">Inspect again</button></div><div id="settingsHardware" class="hardware-grid"></div><p class="muted">The deterministic document workflow is available without a model. Model comparison and verified downloads are a future milestone.</p></div>
+        <div class="panel form-panel"><h2>Workspace backup</h2><p class="muted">Export or restore your profile, search preferences and application records. This development backup keeps PDF files separate.</p><div class="actions"><a class="secondary button-link" href="/api/backup" download>Export backup</a><label class="file-label">Choose backup<input type="file" id="backupFile" accept=".json,application/json"></label><button class="secondary" id="previewBackup" type="button">Preview restore</button><button class="primary" id="restoreBackup" type="button" hidden>Restore records</button></div><p id="backupStatus" class="muted" role="status"></p></div>
+        <div class="panel form-panel"><h2>Updates</h2><p class="muted">Checks and installation are controlled by you.</p><button class="secondary" id="settingsUpdate" type="button">Check for updates</button><p id="updateStatus" class="muted" role="status"></p></div>
+      </section>
+    </main>
+  </div>
+  <dialog id="reviewDialog" aria-labelledby="reviewTitle"><div class="dialog-inner"><div class="section-heading"><div><span class="muted" id="reviewCompany"></span><h2 id="reviewTitle"></h2></div><button class="close-button" type="button" id="closeReview" aria-label="Close review">×</button></div><div id="reviewMeta" class="muted"></div><div id="reviewActions" class="actions"></div><div class="divider"></div><h3>Requirements from the posting</h3><div id="reviewRequirements"></div><h3>Job description</h3><div id="reviewDescription" class="description"></div></div></dialog>
+</body>
+</html>
