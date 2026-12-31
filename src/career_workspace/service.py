@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import base64
 
 # The public process has no tracing SDK, exporter or reporting destination.
 os.environ["OTEL_SDK_DISABLED"] = "true"
@@ -11,6 +12,9 @@ from pathlib import Path
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 import secrets
+import re
+import json
+import platform
 import subprocess
 import sys
 import threading
@@ -27,10 +31,12 @@ from career_core.catalog import starter_boards
 from career_core.discovery import SourceSpec
 from career_core.postings import JobPosting, requirements
 from career_core.profile import ApplicantProfile, LocalModel, SearchPreferences, suggest_profile
-from career_core.workspace import RevisionConflict, Workspace, WorkspaceError
+from career_core.workspace import RevisionConflict, Workspace, WorkspaceError, SCHEMA
 from resume_engine.editor_models import DraftEdits, DraftRequest, ResumeSettings
 from resume_engine.importing import MAX_BYTES, inspect_document
 from . import EDITION, VERSION
+from .cover import CoverEdit, CoverRequest, CoverSave, CoverStore
+from .companion import Companion
 from .documents import DocumentError, build_verified_resume
 from .draft_store import DraftStore
 from .editor_engine import review_items
@@ -38,6 +44,9 @@ from .editor_tasks import ResumeWorker, preview_image
 from .exports import export_pdf, export_records, open_document_folder, suggested_path
 from .model_manager import ModelManager, ModelSelection
 from .monitor import DiscoveryMonitor
+from .mail import MailService, parse_eml
+from .portability import FolderSync, archive_summary, export_archive, read_archive, restore_archive
+from .updates import Updater
 
 
 class SessionRequest(LocalModel):
@@ -108,6 +117,53 @@ class BackupRestore(BackupInput):
     expected_revision: int = Field(ge=0)
 
 
+class ArchiveExport(LocalModel):
+    scopes: set[str]
+    password: str = Field(default="", max_length=256)
+
+
+class ArchiveImport(ArchiveExport):
+    archive: str = Field(max_length=140 * 1024 * 1024)
+    expected_revision: int = Field(default=0, ge=0)
+
+
+class SyncConfig(LocalModel):
+    folder: str = Field(default="", max_length=2000)
+    enabled: bool = False
+    share_profile: bool = False
+    share_preferences: bool = False
+
+
+class SyncAdopt(LocalModel):
+    device: str = Field(max_length=32)
+    scopes: set[str]
+    expected_revision: int = Field(ge=0)
+
+
+class MailConnect(LocalModel):
+    provider: str
+    client_id: str = Field(min_length=1, max_length=500)
+    client_secret: str = Field(default="", max_length=500)
+
+
+class UpdatePreferences(LocalModel):
+    channel: str = "stable"
+    automatic: bool = False
+
+
+class CompanionExchange(LocalModel):
+    code: str = Field(max_length=128)
+    extension: str = Field(max_length=32)
+
+
+class CompanionCapture(LocalModel):
+    url: str = Field(max_length=3000)
+    title: str = Field(min_length=1, max_length=250)
+    company: str = Field(min_length=1, max_length=250)
+    description: str = Field(default="", max_length=40000)
+    applied: bool = False
+
+
 def create_app(workspace: Workspace, origin: str, *, launch_token: str) -> FastAPI:
     parsed = urlsplit(origin)
     if parsed.scheme != "http" or parsed.hostname != "127.0.0.1" or parsed.port is None:
@@ -116,6 +172,11 @@ def create_app(workspace: Workspace, origin: str, *, launch_token: str) -> FastA
         raise ValueError("A local launch token is required.")
     monitor = DiscoveryMonitor(workspace)
     drafts = DraftStore(workspace)
+    covers = CoverStore(workspace)
+    folder_sync = FolderSync(workspace)
+    mail = MailService(workspace, origin)
+    updater = Updater(workspace)
+    companion = Companion(workspace, origin)
     models = ModelManager(workspace)
     resume_worker = ResumeWorker(drafts, writer_provider=models.writer_provider, model_id=models.model_id)
     monitor.on_complete = resume_worker.schedule_auto
@@ -124,12 +185,14 @@ def create_app(workspace: Workspace, origin: str, *, launch_token: str) -> FastA
     async def lifespan(_app):
         resume_worker.start()
         monitor.start()
+        folder_sync.start()
         try:
             yield
         finally:
             monitor.close()
             resume_worker.close()
             models.close()
+            folder_sync.close()
 
     app = FastAPI(
         title="Career Workspace", version=VERSION, docs_url=None, redoc_url=None, openapi_url=None,
@@ -149,14 +212,22 @@ def create_app(workspace: Workspace, origin: str, *, launch_token: str) -> FastA
         if request.headers.get("host") != parsed.netloc:
             return JSONResponse({"detail": "This application only accepts its local address."}, status_code=403)
         cross_origin = request.headers.get("origin")
-        if cross_origin is not None and cross_origin != origin:
+        extension_route = request.url.path.startswith("/api/companion/extension/")
+        extension_origin = bool(cross_origin and re.fullmatch(r"chrome-extension://[a-p]{32}", cross_origin))
+        if cross_origin is not None and cross_origin != origin and not (extension_route and extension_origin):
             return JSONResponse({"detail": "The requesting page is not the local workspace."}, status_code=403)
         if request.url.path.startswith("/api/"):
-            if request.headers.get("sec-fetch-site") == "cross-site":
+            if request.headers.get("sec-fetch-site") == "cross-site" and not extension_route and not (request.method == "GET" and request.url.path == "/api/mail/oauth/callback"):
                 return JSONResponse({"detail": "External pages cannot access the workspace."}, status_code=403)
-            if request.method not in {"GET", "HEAD"} and cross_origin != origin:
+            if request.method not in {"GET", "HEAD"} and cross_origin != origin and not extension_route:
                 return JSONResponse({"detail": "Open the local workspace before changing data."}, status_code=403)
+        if extension_route and request.method == "OPTIONS" and extension_origin:
+            return Response(status_code=204, headers={"Access-Control-Allow-Origin": cross_origin,
+                            "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Extension-Id",
+                            "Access-Control-Allow-Methods": "POST, OPTIONS"})
         response = await call_next(request)
+        if extension_route and extension_origin:
+            response.headers["Access-Control-Allow-Origin"] = cross_origin
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
@@ -199,7 +270,14 @@ def create_app(workspace: Workspace, origin: str, *, launch_token: str) -> FastA
 
     @app.get("/api/health")
     def health():
-        return {"ok": True, "version": VERSION, "edition": EDITION}
+        build = {}
+        if getattr(sys, "frozen", False):
+            try:
+                build = json.loads((Path(sys._MEIPASS) / "release-build.json").read_text(encoding="utf-8"))
+            except (OSError, ValueError, AttributeError):
+                pass
+        return {"ok": True, "version": VERSION, "edition": EDITION, "protocol": 1, "schema": SCHEMA,
+                "build": build.get("build", "source"), "platform": platform.system(), "architecture": platform.machine()}
 
     @app.post("/api/session")
     def start_session(body: SessionRequest, response: Response):
@@ -375,8 +453,8 @@ def create_app(workspace: Workspace, origin: str, *, launch_token: str) -> FastA
             document_lock.release()
 
     def draft_response(draft):
-        _, revision = workspace.profile()
-        return draft.model_dump(mode="json") | {"source_changed": revision != draft.profile_revision,
+        profile, revision = workspace.profile()
+        return draft.model_dump(mode="json") | {"source_changed": revision != draft.profile_revision or profile != draft.source,
                                                 "review_items": review_items(draft)}
 
     @app.get("/api/editor/settings", dependencies=protected)
@@ -446,8 +524,28 @@ def create_app(workspace: Workspace, origin: str, *, launch_token: str) -> FastA
     @app.get("/api/documents/{document_id}/pdf", dependencies=protected)
     def document_pdf(document_id: str, inline: bool = False):
         path = workspace.document_path(document_id)
-        return FileResponse(path, media_type="application/pdf", filename="Resume.pdf",
+        return FileResponse(path, media_type="application/pdf", filename=path.name,
                             content_disposition_type="inline" if inline else "attachment")
+
+    @app.post("/api/cover", dependencies=protected)
+    def create_cover(body: CoverRequest):
+        with document_lock:
+            return covers.create(body)
+
+    @app.put("/api/cover/{identifier}", dependencies=protected)
+    def preview_cover(identifier: str, body: CoverEdit):
+        with document_lock:
+            return covers.preview(identifier, body)
+
+    @app.get("/api/cover/{identifier}/preview", dependencies=protected)
+    def cover_image(identifier: str, revision: int):
+        with document_lock:
+            return Response(covers.image(identifier, revision), media_type="image/png")
+
+    @app.post("/api/cover/{identifier}/save", dependencies=protected)
+    def save_cover(identifier: str, body: CoverSave):
+        with document_lock:
+            return covers.save(identifier, body)
 
     @app.post("/api/documents/{document_id}/open", dependencies=protected)
     def open_document(document_id: str):
@@ -492,6 +590,105 @@ def create_app(workspace: Workspace, origin: str, *, launch_token: str) -> FastA
 
     @app.get("/api/updates", dependencies=protected)
     def updates():
-        return {"available": False, "message": "This development build has no public update channel yet."}
+        return updater.check()
+
+    @app.get("/api/updates/preferences", dependencies=protected)
+    def update_preferences():
+        return updater.preferences()
+
+    @app.put("/api/updates/preferences", dependencies=protected)
+    def configure_updates(body: UpdatePreferences):
+        return updater.configure(body.channel, body.automatic)
+
+    @app.post("/api/updates/install", dependencies=protected)
+    def install_update():
+        return updater.install()
+
+    @app.post("/api/archive/export", dependencies=protected)
+    def full_archive(body: ArchiveExport):
+        return Response(export_archive(workspace, body.scopes, body.password), media_type="application/octet-stream",
+                        headers={"Content-Disposition": "attachment; filename=CareerWorkspace.cwarchive"})
+
+    @app.post("/api/archive/preview", dependencies=protected)
+    def full_archive_preview(body: ArchiveImport):
+        try:
+            manifest, _ = read_archive(base64.b64decode(body.archive, validate=True), body.password)
+        except ValueError as exc:
+            raise WorkspaceError("The archive transfer is invalid.") from exc
+        return archive_summary(manifest)
+
+    @app.post("/api/archive/restore", dependencies=protected)
+    def full_archive_restore(body: ArchiveImport):
+        manifest, files = read_archive(base64.b64decode(body.archive, validate=True), body.password)
+        result = restore_archive(workspace, manifest, files, body.scopes, body.expected_revision)
+        monitor.preferences_changed()
+        return result
+
+    @app.get("/api/sync", dependencies=protected)
+    def sync_status():
+        return {"configuration": folder_sync.configuration(), "last": workspace.setting("folder_sync_status", None)}
+
+    @app.put("/api/sync", dependencies=protected)
+    def configure_sync(body: SyncConfig):
+        return folder_sync.configure(body.folder, body.enabled, body.share_profile, body.share_preferences)
+
+    @app.post("/api/sync", dependencies=protected)
+    def run_sync():
+        return folder_sync.sync()
+
+    @app.post("/api/sync/adopt", dependencies=protected)
+    def adopt_sync(body: SyncAdopt):
+        result = folder_sync.adopt(body.device, body.scopes, body.expected_revision)
+        monitor.preferences_changed()
+        return result
+
+    @app.get("/api/mail", dependencies=protected)
+    def mail_status():
+        return {"providers": mail.status(), "last": workspace.setting("mail_last_result", None), "redirect": mail.redirect}
+
+    @app.post("/api/mail/connect", dependencies=protected)
+    def mail_connect(body: MailConnect):
+        return mail.connect(body.provider, body.client_id, body.client_secret)
+
+    @app.get("/api/mail/oauth/callback")
+    def mail_callback(state: str = "", code: str = ""):
+        mail.callback(state, code)
+        return Response("Email connected. Return to Career Workspace, then choose Search alerts.", media_type="text/plain")
+
+    @app.delete("/api/mail/{provider}", dependencies=protected)
+    def mail_disconnect(provider: str):
+        return mail.disconnect(provider)
+
+    @app.post("/api/mail/{provider}/search", dependencies=protected)
+    def mail_search(provider: str):
+        return mail.search(provider)
+
+    @app.post("/api/mail/eml", dependencies=protected)
+    async def import_mail(request: Request):
+        return mail.ingest(parse_eml(await request.body()))
+
+    @app.post("/api/companion/pair", dependencies=protected)
+    def pair_companion():
+        return companion.issue()
+
+    @app.post("/api/companion/revoke", dependencies=protected)
+    def revoke_companion():
+        return companion.revoke()
+
+    @app.post("/api/companion/extension/pair")
+    def exchange_companion(body: CompanionExchange, request: Request):
+        supplied_origin = request.headers.get("origin")
+        if supplied_origin and supplied_origin != "chrome-extension://" + body.extension:
+            raise HTTPException(403, "Invalid extension origin.")
+        return companion.exchange(body.code, body.extension)
+
+    @app.post("/api/companion/extension/capture")
+    def capture_companion(body: CompanionCapture, request: Request):
+        extension = request.headers.get("x-extension-id", "")
+        supplied_origin = request.headers.get("origin")
+        token = request.headers.get("authorization", "").removeprefix("Bearer ")
+        if (supplied_origin and supplied_origin != "chrome-extension://" + extension) or not companion.allowed(token, extension):
+            raise HTTPException(401, "Pair the companion before capturing a posting.")
+        return companion.capture(body, body.applied)
 
     return app

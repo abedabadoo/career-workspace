@@ -42,7 +42,7 @@ def suggested_path(workspace: Workspace, document_id: str, root: str = "") -> Pa
     base = Path(root).expanduser() if root else Path.home() / "Downloads" / "Career Workspace Docs"
     if not base.is_absolute():
         raise WorkspaceError("Choose an absolute document folder in Settings.")
-    return base / folder / "Resume.pdf"
+    return base / folder / ("CoverLetter.pdf" if document["kind"] == "cover_letter" else "Resume.pdf")
 
 
 def _destination(value: str) -> Path:

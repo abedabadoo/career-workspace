@@ -4,7 +4,7 @@ Career Workspace is the working name of an independent, local-first open-source 
 
 ## Development status
 
-Development build 0.0.3 includes an isolated local workspace, resumable onboarding, reviewed profile import, local application tracking, job qualification assessment and an editable ResumeForge workflow. The application starts with an empty profile.
+Development build 0.0.4 includes an isolated local workspace, resumable onboarding, reviewed profile import, local application tracking, job qualification assessment and an editable ResumeForge workflow. The application starts with an empty profile.
 
 Configure employer boards in Settings, or choose from the technology starter catalog. Start a single search or enable background monitoring. Greenhouse, Lever (including Europe), and Ashby are supported through their published job feeds. The app records source outcomes, applies local job preferences, and preserves posting dates when they can be established. Each reviewed posting shows qualifications, supporting profile evidence and gaps. Posting recency affects opportunity order independently of qualification fit.
 
@@ -12,7 +12,7 @@ Open an opportunity in ResumeForge or paste a posting. Adjust ranked priorities,
 
 The optional local model chooser inspects CPU, memory, graphics and free disk space. It compares pinned Qwen and Ministral GGUF models and provides a local calibration test. Model downloads are opt-in, resumable and checked against published SHA-256 hashes. Inference uses a private loopback llama.cpp process with memory and time limits. Offline writing is available throughout.
 
-Cover letters, mail integrations, portable document archives, private-folder synchronization and native release packages remain planned work.
+Cover letters are prepared manually from a saved opportunity or the resume editor. Settings include selective password-encrypted archives, private-folder application synchronization, EML import, advanced read-only mailbox connections using a registered desktop OAuth client, and Chrome companion pairing. Native development packaging targets Windows x64, Intel macOS and Apple Silicon. A signed stable installer and provider-approved public mailbox client remain release requirements.
 
 ## Run locally
 
@@ -46,3 +46,4 @@ python tools/check_public_tree.py --history
 ~~~
 
 See [development boundaries](docs/development.md) and [third-party notices](THIRD_PARTY_NOTICES.md).
+Read the [privacy policy](docs/privacy.md), [integration setup](docs/integrations.md) and [native development release instructions](docs/releases.md).

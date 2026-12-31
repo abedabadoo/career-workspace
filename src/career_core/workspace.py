@@ -424,7 +424,8 @@ class Workspace:
 
     @staticmethod
     def _document_record(row) -> dict:
-        return DocumentVersion.model_validate(dict(row) | {"checks": json.loads(row["checks"])}).model_dump(mode="json")
+        checks = json.loads(row["checks"])
+        return DocumentVersion.model_validate(dict(row) | {"checks": checks, "kind": checks.get("kind", "resume")}).model_dump(mode="json")
 
     def document_path(self, document_id: str) -> Path:
         if not re.fullmatch(r"[0-9a-f]{32}", document_id):
@@ -433,8 +434,8 @@ class Workspace:
             row = db.execute("SELECT relative_path,sha256 FROM documents WHERE id=?", (document_id,)).fetchone()
         if row is None:
             raise WorkspaceError("This saved document could not be found.")
-        expected = f"documents/{document_id}/Resume.pdf"
-        if row["relative_path"] != expected:
+        expected = row["relative_path"]
+        if expected not in {f"documents/{document_id}/Resume.pdf", f"documents/{document_id}/CoverLetter.pdf"}:
             raise WorkspaceError("The saved document location is invalid.")
         candidate = self.root / expected
         path = candidate.resolve()
@@ -448,14 +449,16 @@ class Workspace:
     def insert_document(self, db, document_id: str, job_id: str | None, profile_revision: int, checks: dict) -> dict:
         if not re.fullmatch(r"[0-9a-f]{32}", document_id):
             raise WorkspaceError("Invalid document identifier.")
-        expected = f"documents/{document_id}/Resume.pdf"
+        kind = checks.get("kind", "resume")
+        filename = "CoverLetter.pdf" if kind == "cover_letter" else "Resume.pdf"
+        expected = f"documents/{document_id}/{filename}"
         path = (self.root / expected).resolve()
         if not path.is_relative_to(self.root) or not path.is_file() or _sha256(path) != checks.get("pdf_sha256"):
             raise WorkspaceError("The generated file did not match its checks.")
         timestamp = utc_now().isoformat()
         db.execute("INSERT INTO documents VALUES (?,?,?,?,?,?,?)",
                    (document_id, job_id, profile_revision, expected, checks["pdf_sha256"], timestamp, _json(checks)))
-        return DocumentVersion(id=document_id, job_id=job_id, profile_revision=profile_revision,
+        return DocumentVersion(id=document_id, kind=kind, job_id=job_id, profile_revision=profile_revision,
                                relative_path=expected, sha256=checks["pdf_sha256"], created_at=timestamp,
                                checks=checks).model_dump(mode="json")
 

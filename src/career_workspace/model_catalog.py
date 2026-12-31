@@ -73,7 +73,9 @@ def resource_option(model: dict, runtime: dict, backend: str, snapshot: dict, *,
         gpu = max((item for item in snapshot.get("gpus", []) if item["dedicated_gib"]),
                   key=lambda item: (item["available_gib"] if item["available_gib"] is not None else item["dedicated_gib"] * .65),
                   default=None)
-        ram = round(max(2.0, weight * .40 + 1.2), 2)
+        # Vulkan can retain host mappings and staging buffers even when
+        # the weights are offloaded. Reserve a comparable host working set.
+        ram = round(max(2.0, weight * 1.05 + (.7 if model["parameters_b"] < 5 else 1.1)), 2)
         vram = working
         gpu_total = gpu["dedicated_gib"] - .75 if gpu else 0
         gpu_available = (gpu["available_gib"] - .75 if gpu and gpu["available_gib"] is not None

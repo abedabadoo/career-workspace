@@ -60,7 +60,12 @@ def main() -> int:
 
 def run(workspace: Workspace, args) -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
-        listener.bind(("127.0.0.1", args.port))
+        try:
+            listener.bind(("127.0.0.1", args.port or 8781))
+        except OSError:
+            if args.port:
+                raise
+            listener.bind(("127.0.0.1", 0))
         listener.listen(128)
         port = listener.getsockname()[1]
         origin = f"http://127.0.0.1:{port}"

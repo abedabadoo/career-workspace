@@ -408,7 +408,7 @@ function showView(view) {
   renderView();
   window.scrollTo(0, 0);
   if (view === "resume") resumeViewOpened();
-  if (view === "settings") loadModels(false).catch((error) => notify(error.message, true));
+  if (view === "settings") { loadModels(false).catch((error) => notify(error.message, true)); loadSync().catch((error) => notify(error.message, true)); loadMail().catch((error) => notify(error.message, true)); }
 }
 
 function renderSources() {
@@ -531,6 +531,10 @@ async function reviewJob(job) {
       dialog.close();
       resumeOpenJob(job.id).catch((error) => notify(error.message, true));
     }, "primary"),
+    button("Cover letter…", () => {
+      dialog.close();
+      openCover({ job_id: job.id }).catch((error) => notify(error.message, true));
+    }),
     button(job.state === "applied" ? "Undo applied" : "Mark as applied", async () => {
       try { await markJob(job, job.state === "applied" ? "opportunity" : "applied"); dialog.close(); } catch (error) { notify(error.message, true); }
     }),
@@ -661,7 +665,16 @@ async function restoreBackup() {
 async function checkUpdates() {
   const result = await request("/api/updates");
   $("updateStatus").textContent = result.message;
+  $("installUpdate").hidden = !result.available;
+  if (result.available && currentView !== "settings") showView("settings");
   notify(result.message);
+}
+
+async function loadUpdatePreferences() {
+  const result = await request("/api/updates/preferences");
+  $("updateChannel").value = result.channel;
+  $("updateAutomatic").checked = result.automatic;
+  return result;
 }
 
 async function nextWizard() {
@@ -758,12 +771,30 @@ function bindActions() {
   $("jobSort").addEventListener("change", renderJobs);
   $("closeReview").addEventListener("click", () => $("reviewDialog").close());
   bindResumeEditor();
+  bindCover();
+  bindPortability();
+  bindMail();
   $("refreshHardware").addEventListener("click", (event) => clicked(event.currentTarget, loadHardware));
   $("backupFile").addEventListener("change", () => { backupText = ""; $("restoreBackup").hidden = true; $("backupStatus").textContent = ""; });
   $("previewBackup").addEventListener("click", (event) => clicked(event.currentTarget, previewBackup));
   $("restoreBackup").addEventListener("click", (event) => clicked(event.currentTarget, restoreBackup));
   $("sidebarUpdate").addEventListener("click", (event) => clicked(event.currentTarget, checkUpdates));
   $("settingsUpdate").addEventListener("click", (event) => clicked(event.currentTarget, checkUpdates));
+  $("pairCompanion").addEventListener("click", (event) => clicked(event.currentTarget, async () => {
+    const result = await request("/api/companion/pair", {method:"POST"});
+    $("companionCode").textContent = `Local address ${result.origin} · Pairing code ${result.code} · Expires in 5 minutes`;
+  }));
+  $("revokeCompanion").addEventListener("click", (event) => clicked(event.currentTarget, async () => {
+    await request("/api/companion/revoke", {method:"POST"}); $("companionCode").textContent = "Pairing revoked.";
+  }));
+  $("updateSave").addEventListener("click", (event) => clicked(event.currentTarget, async () => {
+    await request("/api/updates/preferences", {method:"PUT",data:{channel:$("updateChannel").value,automatic:$("updateAutomatic").checked}});
+    notify("Update preferences saved.");
+  }));
+  $("installUpdate").addEventListener("click", (event) => clicked(event.currentTarget, async () => {
+    if (!window.confirm("Download and open the verified installer? You can close the workspace when the installer requests it.")) return;
+    await request("/api/updates/install", {method:"POST"}); notify("Verified installer opened.");
+  }));
 }
 
 async function start() {
@@ -781,6 +812,7 @@ async function start() {
     bindActions();
     await refresh(true);
     await loadResumeSettings();
+    const updatePreferences = await loadUpdatePreferences();
     $("connection").hidden = true;
     $("shell").hidden = false;
     if (window.innerWidth <= 900) {
@@ -793,6 +825,7 @@ async function start() {
     setTimeout(pollSearch, 2000);
     try { await loadCatalog(); } catch (error) { notify(error.message, true); }
     try { await loadHardware(); } catch (error) { notify(error.message, true); }
+    if (updatePreferences.automatic) checkUpdates().catch((error) => notify(error.message, true));
   } catch (error) {
     $("connectionMessage").textContent = error.message;
   }

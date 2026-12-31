@@ -2,4 +2,4 @@
 
 from career_core.workspace import EDITION
 
-VERSION = "0.0.3"
+VERSION = "0.0.4"

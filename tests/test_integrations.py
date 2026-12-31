@@ -1,0 +1,119 @@
+from io import BytesIO
+from pathlib import Path
+import base64
+import json
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from fastapi.testclient import TestClient
+import pdfplumber
+import pytest
+
+from career_core.profile import ApplicantProfile
+from career_core.postings import JobPosting
+from career_core.workspace import Workspace, WorkspaceError
+from career_workspace.cover import CoverEdit, CoverRequest, CoverSave, CoverStore
+from career_workspace.mail import email_links, parse_eml
+from career_workspace.portability import FolderSync, export_archive, read_archive, restore_archive
+from career_workspace.service import create_app
+from career_workspace import updates
+
+
+def sample_job():
+    return JobPosting(company="Example Cooperative", title="Operations Associate", url="https://example.invalid/jobs/42",
+                      description="Requirements:\n- Maintain accurate records and assist customers.")
+
+
+def test_sparse_cover_letter_and_encrypted_portability(tmp_path):
+    original = Workspace(tmp_path / "original")
+    original.save_profile(ApplicantProfile(name="Jordan Morgan"), expected_revision=0)
+    job_id, _ = original.put_job(sample_job())
+    original.set_job_state(job_id, "applied")
+    covers = CoverStore(original)
+    draft = covers.create(CoverRequest(job_id=job_id))
+    assert draft["preview"]["ready"], draft["preview"]
+    assert covers.create(CoverRequest(job_id=job_id))["id"] == draft["id"]
+    assert covers.image(draft["id"], draft["revision"]).startswith(b"\x89PNG")
+    with pytest.raises(WorkspaceError):
+        covers.save(draft["id"], CoverSave(revision=1))
+    record = covers.save(draft["id"], CoverSave(revision=1, confirmed=True))
+    assert record["kind"] == "cover_letter"
+    source = original.document_path(record["id"])
+    with pdfplumber.open(source) as pdf:
+        assert "Operations Associate" in pdf.pages[0].extract_text()
+    payload = export_archive(original, {"profile", "applications", "documents"}, "fictional-password")
+    assert b"Jordan" not in payload
+    with pytest.raises(WorkspaceError):
+        read_archive(payload, "incorrect")
+    manifest, files = read_archive(payload, "fictional-password")
+    restored = Workspace(tmp_path / "restored")
+    restore_archive(restored, manifest, files, {"profile", "applications", "documents"}, 0)
+    assert restored.profile()[0].name == "Jordan Morgan"
+    assert restored.jobs()[0]["state"] == "applied"
+    assert restored.document_path(record["id"]).read_bytes() == source.read_bytes()
+    restore_archive(restored, manifest, files, {"applications", "documents"}, 1)
+    assert len(restored.documents()) == 1
+
+
+def test_two_device_applied_and_undo_state_converge(tmp_path):
+    first, second = Workspace(tmp_path / "first"), Workspace(tmp_path / "second")
+    folder = tmp_path / "private-folder"
+    folder.mkdir()
+    a, b = FolderSync(first), FolderSync(second)
+    a.configure(str(folder), True)
+    b.configure(str(folder), True)
+    identifier, _ = first.put_job(sample_job())
+    first.set_job_state(identifier, "applied")
+    a.sync()
+    b.sync()
+    assert second.jobs()[0]["state"] == "applied"
+    second.set_job_state(second.jobs()[0]["id"], "opportunity")
+    b.sync()
+    a.sync()
+    assert first.jobs()[0]["state"] == "opportunity"
+    assert a.sync()["received"] == 0
+    first.save_profile(ApplicantProfile(name="Jordan Morgan"), expected_revision=0)
+    a.configure(str(folder), True, share_profile=True)
+    a.sync()
+    offered = b.sync()["shared_candidates"]
+    assert offered and offered[0]["scopes"] == ["profile"]
+    assert second.profile()[0].name == ""
+    b.adopt(offered[0]["device"], {"profile"}, 0)
+    assert second.profile()[0].name == "Jordan Morgan"
+
+
+def test_email_extracts_exact_links_and_ignores_non_job_links():
+    source = b"Subject: Job alert\r\nContent-Type: text/html\r\n\r\n<a href='https://job-boards.greenhouse.io/example/jobs/123?utm_source=email'>Engineer</a><a href='https://example.invalid/unsubscribe'>Unsubscribe</a>"
+    result = parse_eml(source)
+    assert len(result) == 1 and result[0]["identity"] == "greenhouse:example:123"
+
+
+def test_companion_pair_capture_and_revoke(tmp_path):
+    origin = "http://127.0.0.1:48129"
+    identity = "a" * 32
+    headers = {"Origin": "chrome-extension://" + identity, "X-Extension-Id": identity}
+    with TestClient(create_app(Workspace(tmp_path / "workspace"), origin, launch_token="test-pair"), base_url=origin) as client:
+        assert client.post("/api/session", headers={"Origin": origin}, json={"launch_token": "test-pair"}).is_success
+        pairing = client.post("/api/companion/pair", headers={"Origin": origin}).json()
+        paired = client.post("/api/companion/extension/pair", headers=headers, json={"code": pairing["code"], "extension": identity})
+        assert paired.is_success, paired.text
+        headers["Authorization"] = "Bearer " + paired.json()["token"]
+        body = {"url": sample_job().url, "title": sample_job().title, "company": sample_job().company, "applied": True}
+        assert client.post("/api/companion/extension/capture", headers=headers, json=body).is_success
+        assert client.get("/api/state").json()["jobs"][0]["state"] == "applied"
+        assert client.post("/api/companion/revoke", headers={"Origin": origin}).is_success
+        assert client.post("/api/companion/extension/capture", headers=headers, json=body).status_code == 401
+
+
+def test_release_manifest_signature_and_platform_gate(monkeypatch):
+    key = Ed25519PrivateKey.generate()
+    public = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    monkeypatch.setitem(updates.TRUST, "ed25519_public", base64.b64encode(public).decode())
+    asset = {"system": "Windows", "architecture": "x64", "filename": "example.exe", "bytes": 100,
+             "sha256": "a"*64, "native_signed": True, "url": f"https://github.com/{updates.REPOSITORY}/releases/download/v9.0.0/example.exe"}
+    value = json.dumps({"edition": "career-workspace-public", "repository": updates.REPOSITORY, "version": "9.0.0", "tag": "v9.0.0", "assets": [asset]}).encode()
+    signature = base64.b64encode(key.sign(value))
+    assert updates.verified_manifest(value, signature, system="Windows", arch="x64")["version"] == "9.0.0"
+    assert updates.verified_manifest(value, signature, system="Darwin", arch="arm64") is None
+    with pytest.raises(WorkspaceError):
+        updates.verified_manifest(value+b" ", signature, system="Windows", arch="x64")

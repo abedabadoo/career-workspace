@@ -4,7 +4,7 @@ This independent public workspace is the first implementation stage of a combine
 
 The product starts on loopback with its own workspace marker, process lock and random browser session. A directory already belonging to an unrelated application is rejected. The profile is always local and starts empty.
 
-Working functions in 0.0.3 include:
+Working functions in 0.0.4 include:
 
 - Manual profile review and PDF/DOCX/paste text inspection, including separate skills, certifications, education and interests.
 - Versioned local application records, exact posting identity, alternate links, removal tombstones and posting-age cleanup.
@@ -14,6 +14,7 @@ Working functions in 0.0.3 include:
 - Actual PDF previews, the original fixed US Letter geometry, optional A4 and two-page output, immutable checked versions, native file selection and recoverable exports.
 - Local model inspection, comparison, managed downloads, calibration and a single private inference process. Offline writing remains available.
 - A versioned backup of profile, preferences and tracking records, with an explicit restore preview.
+- Manual cover letters, selective encrypted archives, application-event synchronization through a private folder, optional EML import and a paired active-tab Chrome companion.
 
 Fit values are deterministic estimates of the saved evidence available for a posting. Source coverage depends on the configured boards. Greenhouse publication dates are checked through the exact job endpoint when necessary and within a bounded request budget. Ashby supplies a last-publication date; Lever's public listing contract does not provide a posting date. Unknown dates remain visible as such.
 
@@ -26,6 +27,14 @@ The catalog pins exact model repository revisions, filenames, byte counts and SH
 Hardware recommendations reserve memory and disk space for normal use, and distinguish estimated capacity from currently available resources. Size and quantization indicate capacity and resource tradeoffs. The two-task synthetic calibration measures local response speed, memory pressure and evidence/keyword fidelity within those tasks. Model output is treated as an editable suggestion and checked against source evidence in rewrite mode.
 
 Sources: [llama.cpp server](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md), [current pinned runtime](https://github.com/ggml-org/llama.cpp/releases/tag/b13844), [Intel Mac runtime](https://github.com/ggml-org/llama.cpp/releases/tag/b12189), [Qwen3.5 model card](https://huggingface.co/Qwen/Qwen3.5-4B), [Ministral 3 model card](https://huggingface.co/mistralai/Ministral-3-3B-Instruct-2512).
+
+## Evaluation status
+
+The included synthetic evaluation covers 200 profile/posting comparisons across six technology career families and four office/service/retail families. In this exercise all ten highest-ranked results were the intentionally constructed same-family matches, and none of the explicit ten-year experience blockers reached 80%. This is preliminary regression evidence; broader independently labeled cases and real sector research remain necessary.
+
+A December 2026 initial public-feed observation compared the adapters against independent direct API responses for 52 employer boards. Of these, 34 completed successfully and all 7,713 identities in their comparison responses were recovered. Unavailable, empty and incomplete boards were reported separately. This observation covers the successful responses on that date and does not establish continuous discovery coverage or the two planned seven-day observation periods.
+
+The project remains technology-focused during development. Healthcare and other licensed occupations require additional eligibility and credential validation before being advertised as supported sectors.
 
 ## Mail integration feasibility
 

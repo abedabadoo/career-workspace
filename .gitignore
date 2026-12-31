@@ -25,6 +25,7 @@ dist/
 *.p12
 *.pem
 *.key
+*.spec
 .local-runs/
 workspace/
 documents/

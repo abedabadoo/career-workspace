@@ -559,6 +559,7 @@ async function openExportDialog(id, choose = false) {
   $("editorExportPath").value = result.suggested_path;
   $("editorExportStatus").textContent = "";
   $("editorDownloadExport").href = `/api/documents/${id}/pdf`;
+  $("editorDownloadExport").download = /CoverLetter\.pdf$/i.test(result.suggested_path) ? "CoverLetter.pdf" : "Resume.pdf";
   const history = $("editorExportHistory"); history.replaceChildren();
   for (const record of result.exports) {
     const item = node("div", null, "document-row"); item.append(node("span", record.path, "small muted"));
@@ -597,13 +598,13 @@ function renderSavedDocuments() {
     const job = state.jobs.find((entry) => entry.id === version.job_id);
     const target = job || version.checks?.target;
     const title = target ? [target.title, target.company].filter(Boolean).join(" · ") : "Verified resume";
-    item.append(node("strong", title || "General resume"), node("span", `${dateText(version.created_at)} · Profile revision ${version.profile_revision}`, "muted small"));
+    item.append(node("strong", (version.kind === "cover_letter" ? "Cover letter · " : "Resume · ") + (title || "General resume")), node("span", `${dateText(version.created_at)} · Profile revision ${version.profile_revision}`, "muted small"));
     if (version.checks?.selection) { const selected = version.checks.selection; item.append(node("span", `${selected.statement_count ?? selected.selected_evidence_ids.length} statements · ${selected.selected_skills.length} skills · ${version.checks.pages} page${version.checks.pages === 1 ? "" : "s"}`, "muted small")); }
     const actions = node("div", null, "actions");
     actions.append(button("Open PDF", handleEditorAction(() => request(`/api/documents/${version.id}/open`, { method: "POST" }))),
       button("Export copy…", handleEditorAction(() => openExportDialog(version.id))),
       button("Open folder", handleEditorAction(() => request(`/api/documents/${version.id}/folder`, { method: "POST" }))));
-    const download = node("a", "Download", "secondary button-link"); download.href = `/api/documents/${version.id}/pdf`; download.download = "Resume.pdf"; actions.append(download);
+    const download = node("a", "Download", "secondary button-link"); download.href = `/api/documents/${version.id}/pdf`; download.download = version.kind === "cover_letter" ? "CoverLetter.pdf" : "Resume.pdf"; actions.append(download);
     item.append(actions); container.append(item);
   }
 }
