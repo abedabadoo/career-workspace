@@ -4,7 +4,7 @@ This independent public workspace is the first implementation stage of a combine
 
 The product starts on loopback with its own workspace marker, process lock and random browser session. A directory already belonging to an unrelated application is rejected. The profile is always local and starts empty.
 
-Working functions in 0.0.6 include:
+Working functions in 0.0.7 include:
 
 - Manual profile review and PDF/DOCX/paste text inspection, including separate skills, certifications, education and interests.
 - Versioned local application records, exact posting identity, alternate links, removal tombstones and posting-age cleanup.

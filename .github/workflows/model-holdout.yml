@@ -1,14 +1,25 @@
 name: Local writing model holdout
 on:
   workflow_dispatch:
+    inputs:
+      model:
+        description: Pinned local model to evaluate
+        type: choice
+        options: [qwen35-2b-q4, qwen35-4b-q4, ministral3-8b-q4]
+        default: qwen35-4b-q4
+      documents:
+        description: Include complete model-assisted resume preparation
+        type: boolean
+        default: true
 permissions:
   contents: read
 jobs:
-  windows-cpu-quality:
+  windows-cpu:
     runs-on: windows-2025
     timeout-minutes: 45
     env:
       PYTHONUTF8: '1'
+      MODEL_ID: ${{ inputs.model }}
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-python@v7.1.0
@@ -16,17 +27,24 @@ jobs:
           python-version: '3.13'
           architecture: x64
       - run: python -m pip install -e .
-      - name: Download the pinned quality model and CPU runtime
+      - name: Download the pinned model and CPU runtime
         shell: pwsh
         run: |
-          python tools/prepare_model_holdout.py "$env:RUNNER_TEMP\cw-model-qa" --model ministral3-8b-q4 --backend cpu
+          python tools/prepare_model_holdout.py "$env:RUNNER_TEMP\cw-model-qa" --model $env:MODEL_ID --backend cpu
       - name: Measure the same fictional holdout cases
         shell: pwsh
         run: |
-          python tools/evaluate_models.py "$env:RUNNER_TEMP\cw-model-qa" --models ministral3-8b-q4 --backend cpu --output model-holdout.json
+          python tools/evaluate_models.py "$env:RUNNER_TEMP\cw-model-qa" --models $env:MODEL_ID --backend cpu --output model-holdout.json
+      - if: inputs.documents
+        name: Build complete fictional model-assisted resumes
+        shell: pwsh
+        run: |
+          python tools/evaluate_model_documents.py "$env:RUNNER_TEMP\cw-model-qa" --model $env:MODEL_ID --backend cpu --output model-document-holdout.json
       - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: model-holdout-windows-cpu
-          path: model-holdout.json
+          path: |
+            model-holdout.json
+            model-document-holdout.json
           if-no-files-found: warn

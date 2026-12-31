@@ -1,11 +1,11 @@
 #ifndef AppVersion
-  #define AppVersion "0.0.6"
+  #define AppVersion "0.0.7"
 #endif
 #ifndef OutputName
   #define OutputName "CareerWorkspace-setup"
 #endif
 #ifndef AppNumericVersion
-  #define AppNumericVersion "0.0.6"
+  #define AppNumericVersion "0.0.7"
 #endif
 [Setup]
 AppId={{69F579AC-249D-47FC-86B9-CEAE8C881E66}

@@ -78,8 +78,16 @@ def _profile_context(profile: ApplicantProfile, title: str, now: datetime) -> _P
     return _ProfileContext(roles, evidence, relevant, total, relevant_months, affinity)
 
 
+_EVIDENCE_ALIASES = {
+    "Cloud infrastructure": ("cloud engineer", "AWS infrastructure", "Azure infrastructure",
+                             "Google Cloud infrastructure", "GCP infrastructure", "Oracle Cloud infrastructure"),
+}
+
+
 def _asserted(text: str, label: str) -> bool:
-    for term in terms_for(label):
+    # Broad evidence aliases are intentionally separate from posting extraction,
+    # so a phrase such as AWS infrastructure still preserves AWS as a named requirement.
+    for term in (*terms_for(label), *_EVIDENCE_ALIASES.get(label, ())):
         for match in literal_pattern(term).finditer(text):
             before = text[max(0, match.start() - 65):match.start()]
             if re.search(r"\b(?:no experience (?:with|in)|never (?:used|worked with)|without (?:using|experience (?:with|in))|lack(?:ed|ing)?(?: experience (?:with|in))?|unfamiliar with|not used|shadowed|observed)\b[^;.!?]{0,30}$", before, re.I):

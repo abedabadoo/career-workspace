@@ -401,7 +401,10 @@ def extract_requirements(job: JobPosting) -> list[Requirement]:
 
     for concept, _, _ in concept_hits(job.title):
         if concept.kind == "skill" and not concept.transferable:
-            add(concept.label, job.title, "skill", "core", alternatives=[concept.label], specialty=True)
+            # Cloud infrastructure is a general occupation. Named vendor products
+            # and specific technical specializations retain the hard specialty check.
+            add(concept.label, job.title, "skill", "core", alternatives=[concept.label],
+                specialty=concept.label != "Cloud infrastructure")
     for parenthetical in re.findall(r"\(([^()]{2,60})\)", job.title):
         if (_GENERIC_TITLE.fullmatch(parenthetical.strip()) or concept_hits(parenthetical)
                 or not literal_pattern(parenthetical).search(job.description)):

@@ -8,6 +8,17 @@ from career_core.profile import ApplicantProfile, EducationEntry, EvidenceBullet
 NOW = datetime(2026, 1, 20, tzinfo=timezone.utc)
 
 
+def test_general_cloud_infrastructure_title_with_concrete_cloud_evidence():
+    person = ApplicantProfile(name="Fictional applicant", skills=["AWS", "Terraform", "Linux"], roles=[
+        ExperienceRole(title="Cloud Engineer", company="Example Systems", dates="January 2022 - January 2026",
+                       bullets=[EvidenceBullet(text="Provisioned AWS infrastructure with Terraform and troubleshot Linux services.")])])
+    job = JobPosting(company="Example Employer", title="Cloud Infrastructure Engineer", url="https://example.invalid/jobs/infra",
+                     location="Remote - United States", description="Required qualifications:\n- 3 years of relevant experience.\n- AWS\n- Terraform\n- Linux")
+    fit = assess_fit(person, job, SearchPreferences(target_titles=["Cloud Engineer"]), now=NOW)
+    assert fit.score >= 80
+    assert any(match.requirement.label == "Cloud infrastructure" and match.status == "supported" for match in fit.matches)
+
+
 def applicant():
     return ApplicantProfile(
         name="Riley Morgan",

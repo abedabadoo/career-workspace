@@ -4,7 +4,7 @@ Career Workspace is the working name of an independent, local-first open-source 
 
 ## Development status
 
-Development build 0.0.6 includes an isolated local workspace, resumable onboarding, reviewed profile import, local application tracking, job qualification assessment and an editable ResumeForge workflow. The application starts with an empty profile.
+Development build 0.0.7 includes an isolated local workspace, resumable onboarding, reviewed profile import, local application tracking, job qualification assessment and an editable ResumeForge workflow. The application starts with an empty profile.
 
 Configure employer boards in Settings, or choose from the technology starter catalog. Start a single search or enable background monitoring. Greenhouse, Lever (including Europe), and Ashby are supported through their published job feeds. The app records source outcomes, applies local job preferences, and preserves posting dates when they can be established. Each reviewed posting shows qualifications, supporting profile evidence and gaps. Posting recency affects opportunity order independently of qualification fit.
 
