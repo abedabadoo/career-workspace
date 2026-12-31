@@ -17,6 +17,27 @@ from .lifecycle import InstanceBusy, InstanceLock
 from .service import create_app
 
 
+class DesktopBridge:
+    def __init__(self, webview):
+        self._webview = webview
+        self._window = None
+
+    def choose_resume_file(self, suggested: str):
+        if self._window is None:
+            return None
+        path = Path(suggested).expanduser()
+        if not path.is_absolute() or path.suffix.lower() != ".pdf":
+            return None
+        directory = path.parent
+        while not directory.is_dir() and directory != directory.parent:
+            directory = directory.parent
+        selected = self._window.create_file_dialog(self._webview.FileDialog.SAVE, directory=str(directory),
+                                                   save_filename=path.name, file_types=("PDF (*.pdf)",))
+        if not selected:
+            return None
+        return str(selected if isinstance(selected, (str, Path)) else selected[0])
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Career Workspace development launcher")
     parser.add_argument("--data-dir", type=Path, default=default_data_dir())
@@ -70,7 +91,9 @@ def run(workspace: Workspace, args) -> int:
                     raise WorkspaceError("Install the desktop extra or use the browser launcher.") from exc
                 webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
                 webview.settings["ALLOW_DOWNLOADS"] = True
-                webview.create_window("Career Workspace", url, width=1120, height=780, min_size=(680, 520))
+                bridge = DesktopBridge(webview)
+                bridge._window = webview.create_window("Career Workspace", url, width=1120, height=780,
+                                                       min_size=(680, 520), js_api=bridge)
                 webview.start(private_mode=True)
                 return 0
             while thread.is_alive():

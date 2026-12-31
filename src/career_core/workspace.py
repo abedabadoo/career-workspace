@@ -22,7 +22,7 @@ from .profile import ApplicantProfile, SearchPreferences
 
 
 EDITION = "career-workspace-public"
-SCHEMA = 2
+SCHEMA = 3
 MARKER = ".career-workspace.json"
 _MAX_BACKUP = 20 * 1024 * 1024
 
@@ -151,6 +151,24 @@ class Workspace:
                     state TEXT NOT NULL CHECK(state IN ('opportunity','applied','removed')),
                     occurred_at TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS resume_drafts (
+                    id TEXT PRIMARY KEY,
+                    job_id TEXT REFERENCES jobs(id),
+                    profile_revision INTEGER NOT NULL,
+                    input_key TEXT NOT NULL,
+                    revision INTEGER NOT NULL,
+                    payload TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS draft_inputs ON resume_drafts(input_key, updated_at);
+                CREATE INDEX IF NOT EXISTS draft_jobs ON resume_drafts(job_id, updated_at);
+                CREATE TABLE IF NOT EXISTS document_exports (
+                    document_id TEXT NOT NULL REFERENCES documents(id),
+                    path TEXT NOT NULL,
+                    sha256 TEXT NOT NULL,
+                    exported_at TEXT NOT NULL,
+                    PRIMARY KEY(document_id,path)
+                );
             """)
             if version < 2:
                 # Legacy rows already have unique canonical URLs. Backfill
@@ -191,6 +209,16 @@ class Workspace:
         with self.connection() as db, db:
             db.execute("UPDATE settings SET value=? WHERE key='preferences'",
                        (_json(preferences.model_dump(mode="json")),))
+
+    def setting(self, key: str, default):
+        with self.connection() as db:
+            row = db.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+        return json.loads(row["value"]) if row else default
+
+    def save_setting(self, key: str, value) -> None:
+        with self.connection() as db, db:
+            db.execute("INSERT INTO settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                       (key, _json(value)))
 
     def onboarding_step(self) -> int:
         with self.connection() as db:
@@ -387,6 +415,13 @@ class Workspace:
             rows = db.execute("SELECT * FROM documents ORDER BY created_at DESC").fetchall()
         return [self._document_record(row) for row in rows]
 
+    def document(self, document_id: str) -> dict:
+        with self.connection() as db:
+            row = db.execute("SELECT * FROM documents WHERE id=?", (document_id,)).fetchone()
+        if row is None:
+            raise WorkspaceError("This saved document could not be found.")
+        return self._document_record(row)
+
     @staticmethod
     def _document_record(row) -> dict:
         return DocumentVersion.model_validate(dict(row) | {"checks": json.loads(row["checks"])}).model_dump(mode="json")
@@ -410,7 +445,7 @@ class Workspace:
             raise WorkspaceError("The saved PDF no longer matches its verified version.")
         return path
 
-    def add_document(self, document_id: str, job_id: str | None, profile_revision: int, checks: dict) -> dict:
+    def insert_document(self, db, document_id: str, job_id: str | None, profile_revision: int, checks: dict) -> dict:
         if not re.fullmatch(r"[0-9a-f]{32}", document_id):
             raise WorkspaceError("Invalid document identifier.")
         expected = f"documents/{document_id}/Resume.pdf"
@@ -418,12 +453,15 @@ class Workspace:
         if not path.is_relative_to(self.root) or not path.is_file() or _sha256(path) != checks.get("pdf_sha256"):
             raise WorkspaceError("The generated file did not match its checks.")
         timestamp = utc_now().isoformat()
-        with self.connection() as db, db:
-            db.execute("INSERT INTO documents VALUES (?,?,?,?,?,?,?)",
-                       (document_id, job_id, profile_revision, expected, checks["pdf_sha256"], timestamp, _json(checks)))
+        db.execute("INSERT INTO documents VALUES (?,?,?,?,?,?,?)",
+                   (document_id, job_id, profile_revision, expected, checks["pdf_sha256"], timestamp, _json(checks)))
         return DocumentVersion(id=document_id, job_id=job_id, profile_revision=profile_revision,
                                relative_path=expected, sha256=checks["pdf_sha256"], created_at=timestamp,
                                checks=checks).model_dump(mode="json")
+
+    def add_document(self, document_id: str, job_id: str | None, profile_revision: int, checks: dict) -> dict:
+        with self.connection() as db, db:
+            return self.insert_document(db, document_id, job_id, profile_revision, checks)
 
     def snapshot(self) -> dict:
         with self.connection() as db:
@@ -465,7 +503,7 @@ class Workspace:
         try:
             data = json.loads(value)
             payload = data["payload"]
-            if data["edition"] != EDITION or data["schema"] not in {1, SCHEMA}:
+            if data["edition"] != EDITION or data["schema"] not in {1, 2, SCHEMA}:
                 raise ValueError
             if data["sha256"] != hashlib.sha256(_json(payload).encode()).hexdigest():
                 raise ValueError

@@ -28,10 +28,15 @@ from career_core.discovery import SourceSpec
 from career_core.postings import JobPosting, requirements
 from career_core.profile import ApplicantProfile, LocalModel, SearchPreferences, suggest_profile
 from career_core.workspace import RevisionConflict, Workspace, WorkspaceError
+from resume_engine.editor_models import DraftEdits, DraftRequest, ResumeSettings
 from resume_engine.importing import MAX_BYTES, inspect_document
 from . import EDITION, VERSION
 from .documents import DocumentError, build_verified_resume
-from .hardware import inspect_hardware
+from .draft_store import DraftStore
+from .editor_engine import review_items
+from .editor_tasks import ResumeWorker, preview_image
+from .exports import export_pdf, export_records, open_document_folder, suggested_path
+from .model_manager import ModelManager, ModelSelection
 from .monitor import DiscoveryMonitor
 
 
@@ -70,6 +75,19 @@ class ResumeRequest(LocalModel):
     job_id: str | None = Field(default=None, max_length=80)
 
 
+class DraftOperation(LocalModel):
+    expected_revision: int = Field(ge=1)
+
+
+class SaveDraftRequest(DraftOperation):
+    reviewed_ids: list[str] = Field(default_factory=list, max_length=600)
+
+
+class ExportRequest(LocalModel):
+    path: str = Field(min_length=1, max_length=2000)
+    overwrite: bool = False
+
+
 class SearchRequest(LocalModel):
     boards: list[str] | None = Field(default=None, max_length=5)
 
@@ -97,14 +115,21 @@ def create_app(workspace: Workspace, origin: str, *, launch_token: str) -> FastA
     if not launch_token:
         raise ValueError("A local launch token is required.")
     monitor = DiscoveryMonitor(workspace)
+    drafts = DraftStore(workspace)
+    models = ModelManager(workspace)
+    resume_worker = ResumeWorker(drafts, writer_provider=models.writer_provider, model_id=models.model_id)
+    monitor.on_complete = resume_worker.schedule_auto
 
     @asynccontextmanager
     async def lifespan(_app):
+        resume_worker.start()
         monitor.start()
         try:
             yield
         finally:
             monitor.close()
+            resume_worker.close()
+            models.close()
 
     app = FastAPI(
         title="Career Workspace", version=VERSION, docs_url=None, redoc_url=None, openapi_url=None,
@@ -229,7 +254,35 @@ def create_app(workspace: Workspace, origin: str, *, launch_token: str) -> FastA
 
     @app.get("/api/hardware", dependencies=protected)
     def hardware():
-        return inspect_hardware(workspace.root)
+        return models.hardware(force=True)
+
+    @app.get("/api/models", dependencies=protected)
+    def model_status(inspect: bool = False):
+        return models.status(force=inspect)
+
+    @app.put("/api/models/selection", dependencies=protected)
+    def select_model(body: ModelSelection):
+        return models.select(body)
+
+    @app.post("/api/models/install", dependencies=protected)
+    def install_model(body: ModelSelection):
+        return models.install(body)
+
+    @app.post("/api/models/calibrate", dependencies=protected)
+    def calibrate_model(body: ModelSelection):
+        return models.calibrate(body)
+
+    @app.post("/api/models/tasks/{task_id}/cancel", dependencies=protected)
+    def cancel_model_task(task_id: str):
+        return models.cancel(task_id)
+
+    @app.delete("/api/models/{model_id}", dependencies=protected)
+    def remove_model(model_id: str):
+        return models.remove(model_id)
+
+    @app.post("/api/models/unload", dependencies=protected)
+    def unload_model():
+        return models.unload()
 
     @app.post("/api/jobs", dependencies=protected)
     def manual_job(body: ManualJob):
@@ -321,6 +374,75 @@ def create_app(workspace: Workspace, origin: str, *, launch_token: str) -> FastA
         finally:
             document_lock.release()
 
+    def draft_response(draft):
+        _, revision = workspace.profile()
+        return draft.model_dump(mode="json") | {"source_changed": revision != draft.profile_revision,
+                                                "review_items": review_items(draft)}
+
+    @app.get("/api/editor/settings", dependencies=protected)
+    def editor_settings():
+        return drafts.settings()
+
+    @app.put("/api/editor/settings", dependencies=protected)
+    def change_editor_settings(body: ResumeSettings):
+        was_enabled = drafts.settings().auto_enabled
+        drafts.save_settings(body)
+        if body.auto_enabled and not was_enabled:
+            resume_worker.schedule_auto()
+        elif not body.auto_enabled:
+            resume_worker.pause_automatic()
+        return body
+
+    @app.get("/api/editor/drafts", dependencies=protected)
+    def resume_drafts(job_id: str | None = None):
+        return {"drafts": drafts.list(job_id=job_id)}
+
+    @app.post("/api/editor/drafts", dependencies=protected)
+    def create_draft(body: DraftRequest):
+        return draft_response(drafts.create(body, resume_worker.model_id()))
+
+    @app.get("/api/editor/drafts/{draft_id}", dependencies=protected)
+    def resume_draft(draft_id: str):
+        return draft_response(drafts.get(draft_id))
+
+    @app.put("/api/editor/drafts/{draft_id}", dependencies=protected)
+    def edit_draft(draft_id: str, body: DraftEdits):
+        try:
+            return draft_response(drafts.update(draft_id, body))
+        except WorkspaceError:
+            raise
+        except ValueError as exc:
+            raise WorkspaceError("Review the draft entries and their experience associations.") from exc
+
+    @app.post("/api/editor/drafts/{draft_id}/build", dependencies=protected)
+    def build_draft(draft_id: str, body: DraftOperation):
+        return resume_worker.submit(draft_id, body.expected_revision, "build")
+
+    @app.post("/api/editor/drafts/{draft_id}/preview", dependencies=protected)
+    def refresh_preview(draft_id: str, body: DraftOperation):
+        return resume_worker.submit(draft_id, body.expected_revision, "preview")
+
+    @app.get("/api/editor/drafts/{draft_id}/preview/{page}", dependencies=protected)
+    def view_preview(draft_id: str, page: int, revision: int):
+        return Response(preview_image(drafts, draft_id, revision, page), media_type="image/png")
+
+    @app.post("/api/editor/drafts/{draft_id}/save", dependencies=protected)
+    def save_draft_pdf(draft_id: str, body: SaveDraftRequest):
+        return drafts.save_checked(draft_id, body.expected_revision, body.reviewed_ids)
+
+    @app.get("/api/editor/tasks", dependencies=protected)
+    def resume_tasks():
+        return {"tasks": resume_worker.active()}
+
+    @app.get("/api/editor/tasks/{task_id}", dependencies=protected)
+    def resume_task(task_id: str):
+        return resume_worker.get(task_id)
+
+    @app.post("/api/editor/tasks/{task_id}/cancel", dependencies=protected)
+    def cancel_resume_task(task_id: str):
+        resume_worker.cancel(task_id)
+        return {"ok": True}
+
     @app.get("/api/documents/{document_id}/pdf", dependencies=protected)
     def document_pdf(document_id: str, inline: bool = False):
         path = workspace.document_path(document_id)
@@ -337,6 +459,20 @@ def create_app(workspace: Workspace, origin: str, *, launch_token: str) -> FastA
                 subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(path)])
         except OSError as exc:
             raise WorkspaceError("The system PDF viewer could not be opened. Download the saved PDF instead.") from exc
+        return {"ok": True}
+
+    @app.get("/api/documents/{document_id}/exports", dependencies=protected)
+    def document_exports(document_id: str):
+        return {"suggested_path": str(suggested_path(workspace, document_id, drafts.settings().export_folder)),
+                "exports": export_records(workspace, document_id)}
+
+    @app.post("/api/documents/{document_id}/export", dependencies=protected)
+    def export_document(document_id: str, body: ExportRequest):
+        return export_pdf(workspace, document_id, body.path, overwrite=body.overwrite)
+
+    @app.post("/api/documents/{document_id}/folder", dependencies=protected)
+    def document_folder(document_id: str):
+        open_document_folder(workspace, document_id)
         return {"ok": True}
 
     @app.get("/api/backup", dependencies=protected)

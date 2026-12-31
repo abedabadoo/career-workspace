@@ -71,6 +71,7 @@ class DiscoveryMonitor:
         self._total = 0
         self._processed = 0
         self._thread: threading.Thread | None = None
+        self.on_complete = None
 
     def _client(self):
         last_request: dict[str, float] = {}
@@ -348,4 +349,6 @@ class DiscoveryMonitor:
                 self._active = None
                 self._generation += 1
             self._run_lock.release()
+        if self.on_complete and any(result.get("checked", 0) for result in results) and not self._stop.is_set():
+            self.on_complete()
         return results

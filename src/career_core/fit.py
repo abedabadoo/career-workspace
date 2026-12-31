@@ -154,6 +154,11 @@ def _evidence_matches(requirement: Requirement, context: _ProfileContext) -> Req
                             explanation="No supporting evidence was found in the saved profile.")
 
 
+def match_profile_requirement(profile: ApplicantProfile, title: str, requirement: Requirement) -> RequirementMatch:
+    """Compare an explicitly selected document priority without changing job fit."""
+    return _evidence_matches(requirement, _profile_context(profile, title, utc_now()))
+
+
 _DEGREE_LEVELS = ("associate", "bachelor", "master", "doctorate")
 
 

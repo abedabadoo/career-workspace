@@ -1,6 +1,7 @@
 """Fit-ranked selection of confirmed source wording within the fixed PDF."""
 from __future__ import annotations
 
+from collections.abc import Callable
 from career_core.fit import RequirementMatch, evidence_relevance
 from resume_engine.layout import Selection, Typesetter
 from resume_engine.models import Candidate, Profile
@@ -11,17 +12,19 @@ def _height(blocks) -> float:
 
 
 def choose_source_content(source: Profile, candidates: list[Candidate], matches: list[RequirementMatch],
-                          typesetter: Typesetter) -> tuple[Selection, list[str]]:
+                          typesetter: Typesetter, *, ranker: Callable[[str], float] | None = None,
+                          summary: str = "") -> tuple[Selection, list[str]]:
     # The renderer measures every line in the existing template. Fixed header,
     # education, certification and interests content is reserved up front.
-    fixed = _height(typesetter.blocks(source, [], []))
+    fixed = _height(typesetter.blocks(source, [], [], summary))
     available = typesetter.available - fixed
     if available < 0:
         raise ValueError("The fixed profile sections exceed the current one-page template.")
 
-    ranks = {candidate.id: evidence_relevance(candidate.text, matches) for candidate in candidates}
+    rank = ranker or (lambda text: evidence_relevance(text, matches))
+    ranks = {candidate.id: rank(candidate.text) for candidate in candidates}
     ordered = sorted(candidates, key=lambda candidate: -ranks[candidate.id])
-    ordered_skills = sorted(source.skills, key=lambda skill: -evidence_relevance(skill, matches))
+    ordered_skills = sorted(source.skills, key=lambda skill: -rank(skill))
     costs = {}
     for candidate in ordered:
         try:
@@ -50,7 +53,7 @@ def choose_source_content(source: Profile, candidates: list[Candidate], matches:
     def add_skill(skill: str, limit: float) -> bool:
         nonlocal remaining, skills_cost
         try:
-            new_cost = _height(typesetter.blocks(source, [], [*skills, skill])) - fixed
+            new_cost = _height(typesetter.blocks(source, [], [*skills, skill], summary)) - fixed
         except ValueError:
             return False
         increase = new_cost - skills_cost
@@ -65,7 +68,7 @@ def choose_source_content(source: Profile, candidates: list[Candidate], matches:
     # accomplishments. Short profiles can use all remaining space afterwards.
     initial_skill_budget = min(available, max(45, min(available * 0.24, 92))) if ordered else available
     for skill in ordered_skills:
-        if not ordered or evidence_relevance(skill, matches) > 0:
+        if not ordered or rank(skill) > 0:
             add_skill(skill, initial_skill_budget)
 
     # Preserve at least one confirmed accomplishment per job where it fits.
@@ -85,6 +88,6 @@ def choose_source_content(source: Profile, candidates: list[Candidate], matches:
             add_skill(skill, available)
     selected.sort(key=lambda candidate: -ranks[candidate.id])
     skills.sort(key=ordered_skills.index)
-    blocks = typesetter.blocks(source, selected, skills)
+    blocks = typesetter.blocks(source, selected, skills, summary)
     used = _height(blocks)
     return Selection(selected, blocks, used, typesetter.available - used, used <= typesetter.available + 0.01, []), skills

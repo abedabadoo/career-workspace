@@ -7,40 +7,15 @@ import json
 import tempfile
 from uuid import uuid4
 
-from career_core.profile import ApplicantProfile
 from career_core.workspace import RevisionConflict, Workspace
 from resume_engine.layout import Selection, Typesetter
-from resume_engine.models import Bullet, Candidate, Education, Profile, Role
+from resume_engine.models import Candidate
+from resume_engine.profile_adapter import document_profile
 from .selection import choose_source_content
 
 
 class DocumentError(ValueError):
     pass
-
-
-def _document_profile(profile: ApplicantProfile) -> Profile:
-    if not profile.name:
-        raise DocumentError("Add your name to the profile before creating a resume.")
-    allowed = profile.active_evidence()
-    roles = []
-    for role in profile.roles:
-        if not (role.company or role.title or role.bullets):
-            continue
-        if not role.company or not role.title:
-            raise DocumentError("Complete the company and position for each included role.")
-        bullets = [Bullet(id=bullet.id, text=bullet.text) for bullet in role.bullets
-                   if bullet.confirmed and (allowed is None or bullet.id in allowed)]
-        roles.append(Role(id=role.id, company=role.company, title=role.title,
-                          dates=role.dates, location=role.location, bullets=bullets))
-    education = [Education(institution=item.institution, degree=item.degree,
-                           dates=item.dates, detail=item.detail)
-                 for item in profile.education if item.institution or item.degree]
-    if not (roles or education or profile.skills or profile.certifications or profile.interests):
-        raise DocumentError("Add some experience, education, skills or other useful source details first.")
-    return Profile(name=profile.name,
-                   contact=" | ".join(item for item in (profile.email, profile.phone, profile.location, profile.linkedin) if item),
-                   roles=roles, education=education, skills=profile.skills,
-                   certifications="; ".join(profile.certifications), interests=", ".join(profile.interests))
 
 
 def build_verified_resume(workspace: Workspace, *, expected_revision: int, job_id: str | None) -> dict:
@@ -49,7 +24,10 @@ def build_verified_resume(workspace: Workspace, *, expected_revision: int, job_i
         raise RevisionConflict("The profile changed. Review the saved profile before generating again.")
     posting = workspace.posting(job_id) if job_id is not None else None
     fit = workspace.assess_posting(posting, profile, workspace.preferences()) if posting else None
-    source = _document_profile(profile)
+    try:
+        source = document_profile(profile)
+    except ValueError as exc:
+        raise DocumentError(str(exc)) from exc
     selected = [Candidate(id=f"source-{bullet.id}", role_id=role.id, slot_id=bullet.id,
                           text=bullet.text, evidence_ids=[bullet.id])
                 for role in source.roles for bullet in role.bullets]

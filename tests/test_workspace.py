@@ -5,7 +5,7 @@ import pytest
 
 from career_core.profile import ApplicantProfile, ExperienceRole, EvidenceBullet, SearchPreferences
 from career_core.postings import JobPosting, utc_now
-from career_core.workspace import RevisionConflict, Workspace, WorkspaceError
+from career_core.workspace import SCHEMA, RevisionConflict, Workspace, WorkspaceError
 
 
 def fictional_profile():
@@ -153,6 +153,6 @@ def test_existing_schema_one_workspace_upgrades_in_place(tmp_path):
     upgraded = Workspace(ws.root)
     assert upgraded.job(job_id)["state"] == "applied"
     with upgraded.connection() as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA
         assert db.execute("SELECT COUNT(*) FROM job_links").fetchone()[0] == 1
         assert db.execute("SELECT COUNT(*) FROM application_events").fetchone()[0] == 1

@@ -5,6 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Career Workspace</title>
   <link rel="stylesheet" href="/assets/style.css">
+  <link rel="stylesheet" href="/assets/resume.css">
+  <script src="/assets/resume.js" defer></script>
+  <script src="/assets/models.js" defer></script>
   <script src="/assets/app.js" defer></script>
 </head>
 <body>
@@ -34,13 +37,18 @@
       </div>
     </aside>
     <main class="main" id="main">
-      <header class="topbar"><span id="breadcrumb">Workspace</span><span class="build-label">Development build 0.0.2</span></header>
+      <header class="topbar"><span id="breadcrumb">Workspace</span><span class="build-label">Development build 0.0.3</span></header>
       <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
       <section id="wizard" class="wizard panel" hidden aria-labelledby="wizardTitle">
         <div class="wizard-top"><span class="muted" id="wizardProgress">Step 1 of 4</span><div class="steps" id="wizardSteps" aria-hidden="true"><i></i><i></i><i></i><i></i></div></div>
         <h1 id="wizardTitle"></h1>
         <p id="wizardCopy" class="lead"></p>
         <div id="wizardHardware" class="hardware-grid"></div>
+        <section id="wizardModelSection" class="model-section" aria-label="Local writing model">
+          <label>Default Professional writing mode<select id="wizardWritingMode"><option value="inspiration">Inspiration</option><option value="rewrite">Rewrite my experience</option><option value="verified">Verified wording</option></select></label>
+          <p id="wizardWritingHelp" class="muted small editor-help"></p>
+          <div id="wizardModels"></div>
+        </section>
         <div class="wizard-actions">
           <button type="button" class="secondary" id="wizardBack">Back</button>
           <button type="button" class="primary" id="wizardNext">Continue</button>
@@ -92,22 +100,67 @@
         <div class="panel list-panel"><div id="appliedList" class="job-list"></div></div>
       </section>
       <section id="view-resume" class="view" hidden aria-labelledby="resumeTitle">
-        <div class="page-header"><div><h1 id="resumeTitle">Resume workspace</h1><p class="lead">Create a checked PDF using your confirmed experience.</p></div></div>
-        <div class="split-grid">
-          <div class="panel form-panel">
+        <div class="page-header"><div><h1 id="resumeTitle">ResumeForge</h1><p class="lead">Tailor, edit and check a resume for your next application.</p></div><button type="button" id="resumeNew" class="secondary" hidden>New draft</button></div>
+        <div id="resumeSetup" class="split-grid">
+          <form id="resumeTargetForm" class="panel form-panel">
             <h2>Target opportunity</h2>
-            <label>Position<select id="resumeJob"><option value="">General resume</option></select></label>
+            <label>Position<select id="resumeJob"><option value="">General resume</option><option value="__manual__">Paste a job posting</option></select></label>
             <div id="resumeJobDetails" class="resume-target muted"></div>
-            <div id="resumePriorities" class="resume-priorities" hidden></div>
+            <div id="resumeManualFields" class="form-grid" hidden>
+              <label>Company<input id="resumeManualCompany" maxlength="250"></label>
+              <label>Position<input id="resumeManualTitle" maxlength="250"></label>
+              <label class="full">Public posting URL (optional)<input id="resumeManualUrl" type="url"></label>
+              <label class="full">Job description<textarea id="resumeManualDescription" rows="7" maxlength="40000" placeholder="Paste the responsibilities and qualifications."></textarea></label>
+            </div>
             <div class="divider"></div>
-            <h2>Writing mode</h2>
-            <div class="mode-option"><strong>Verified wording</strong><span>Use confirmed source statements, prioritized for the target job.</span></div>
-            <p class="muted small">Writing and editing modes will be added as the resume workspace develops.</p>
-            <button class="primary full-width" id="buildResume" type="button">Build checked PDF</button>
-            <p id="resumeBuildStatus" class="muted" role="status" aria-live="polite"></p>
-          </div>
-          <div class="panel form-panel"><h2>Saved PDFs</h2><p class="muted">Open or download a checked version at any time.</p><div id="documentList" class="document-list"></div></div>
+            <div class="form-grid">
+              <label>Workflow<select id="resumeWorkflow"><option value="professional">Professional</option><option value="quick_part_time">Quick Part-Time</option></select></label>
+              <label>Writing mode<select id="resumeMode"><option value="inspiration">Inspiration</option><option value="rewrite">Rewrite my experience</option><option value="verified">Verified wording</option></select></label>
+            </div>
+            <p id="resumeModeHelp" class="muted small editor-help"></p>
+            <details class="details"><summary>Page format</summary><div class="form-grid"><label>Paper<select id="resumePageSize"><option value="letter">US Letter</option><option value="a4">A4</option></select></label><label>Page limit<select id="resumePageLimit"><option value="1">One page</option><option value="2">Allow two pages</option></select></label></div></details>
+            <button class="primary full-width" id="analyzeResume" type="submit">Analyze and prepare</button>
+            <p id="resumeSetupStatus" class="muted small" role="status"></p>
+          </form>
+          <div class="panel form-panel"><div class="section-heading"><div><h2>Recent drafts</h2><p class="muted small">Pick up where you left off.</p></div><button type="button" class="text-button" id="refreshDrafts">Refresh</button></div><div id="draftList" class="document-list"></div></div>
         </div>
+        <div id="resumeEditor" hidden>
+          <div class="panel editor-toolbar">
+            <div class="editor-target"><h2 id="editorTargetTitle"></h2><span id="editorTargetMeta" class="muted small"></span><span id="editorSourceChanged" class="problem-count" hidden>Profile updated since this draft</span></div>
+            <div class="actions editor-actions"><button class="secondary" type="button" id="editorBuild">Build draft</button><button class="secondary" id="editorPreview" type="button" disabled>Refresh preview</button><button class="primary" id="editorSavePdf" type="button" disabled>Save checked PDF…</button></div>
+            <div class="editor-task-line"><div id="editorTaskState" role="status" class="muted" aria-live="polite">Priorities ready for review.</div><button type="button" class="text-button danger" id="editorCancel" hidden>Cancel</button></div>
+            <progress id="editorProgress" max="1" value="0" hidden></progress>
+            <div class="editor-secondary-line"><span id="editorAutosave" class="muted small"></span><button class="text-button" id="editorEditTarget" type="button" hidden>Edit target</button><button class="text-button" id="editorChangeMode" type="button">Change writing mode</button><button class="text-button" id="editorUpdateSource" type="button" hidden>Start from current profile</button><button class="text-button" id="editorJumpPreview" type="button">View preview</button></div>
+          </div>
+          <div class="editor-grid">
+            <div class="panel editor-left">
+              <div class="editor-tabs" role="tablist" aria-label="Resume editor"><button type="button" role="tab" id="tabPriorities" aria-controls="editorPrioritiesPanel" aria-selected="true" class="active">Priorities</button><button type="button" role="tab" id="tabContent" aria-controls="editorContentPanel" aria-selected="false">Experience &amp; skills</button></div>
+              <div id="editorPrioritiesPanel" role="tabpanel" aria-labelledby="tabPriorities">
+                <h2>Job priorities</h2><p class="muted small">Move the most important requirements up, remove irrelevant ones, or add your own.</p>
+                <div id="editorPriorityList" class="priority-list"></div>
+                <div class="editor-add-row"><label><span class="sr-only">Add a priority</span><input id="editorPriorityInput" maxlength="250" placeholder="Add a keyword or requirement"></label><button class="secondary" type="button" id="editorAddPriority">Add</button></div>
+              </div>
+              <div id="editorContentPanel" role="tabpanel" aria-labelledby="tabContent" hidden>
+                <div id="editorBuildNotes" class="editor-notes" hidden></div>
+                <div id="editorContentEmpty" class="empty">Build a draft to edit the experience and skills.</div>
+                <div id="editorContentFields" hidden>
+                  <details class="details editor-summary"><summary>Optional summary</summary><textarea id="editorSummary" rows="3" maxlength="700" aria-label="Professional summary" placeholder="Add a brief summary, if useful."></textarea></details>
+                  <div id="editorRoles"></div>
+                  <section class="editor-skill-section"><h2>Skills</h2><div id="editorSkills" class="editor-skill-list"></div><div class="editor-add-row"><label><span class="sr-only">Add skill</span><input id="editorSkillInput" maxlength="450" placeholder="Add a skill or tool"></label><button class="secondary" id="editorAddSkill" type="button">Add</button></div></section>
+                  <p class="muted small" id="editorInterests"></p>
+                </div>
+              </div>
+            </div>
+            <div class="panel editor-preview-panel" id="editorPreviewPanel">
+              <div class="section-heading"><div><h2>PDF preview</h2><p id="editorPreviewStatus" class="muted small">A checked preview appears after building.</p></div></div>
+              <div class="editor-preview-options"><label><span class="sr-only">Paper size</span><select id="editorPageSize"><option value="letter">US Letter</option><option value="a4">A4</option></select></label><label><span class="sr-only">Page limit</span><select id="editorPageLimit"><option value="1">One page</option><option value="2">Allow two pages</option></select></label></div>
+              <div id="editorPreviewWarnings" class="editor-warning" hidden></div>
+              <div id="editorPreviewPages" class="editor-paper"><div class="empty">Your formatted resume will appear here.</div></div>
+              <div id="editorPreviewChecks" class="editor-checks" hidden></div>
+            </div>
+          </div>
+        </div>
+        <div class="panel form-panel"><div class="section-heading"><h2>Saved PDFs</h2><p class="muted small">Checked versions stay available for recovery and export.</p></div><div id="documentList" class="document-list"></div></div>
       </section>
       <section id="view-profile" class="view" hidden aria-labelledby="profileTitle">
         <div class="page-header"><div><h1 id="profileTitle">Profile</h1><p class="lead">Your source experience, shared across opportunities and documents.</p></div></div>
@@ -180,12 +233,30 @@
           </details>
           <div class="actions form-actions"><button class="primary" type="submit">Save search preferences</button></div>
         </form>
-        <div class="panel form-panel"><div class="section-heading"><div><h2>Local hardware</h2><p class="muted">Hardware details stay on this computer.</p></div><button class="secondary" id="refreshHardware" type="button">Inspect again</button></div><div id="settingsHardware" class="hardware-grid"></div><p class="muted">The deterministic document workflow is available without a model. Model comparison and verified downloads are a future milestone.</p></div>
+        <form id="resumeSettingsForm" class="panel form-panel">
+          <div class="section-heading"><div><h2>ResumeForge defaults</h2><p class="muted small">Choose how new drafts are prepared.</p></div></div>
+          <div class="form-grid">
+            <label>Workflow<select name="workflow"><option value="professional">Professional</option><option value="quick_part_time">Quick Part-Time</option></select></label>
+            <label>Writing mode<select name="mode"><option value="inspiration">Inspiration</option><option value="rewrite">Rewrite my experience</option><option value="verified">Verified wording</option></select></label>
+            <label>Paper<select name="page_size"><option value="letter">US Letter</option><option value="a4">A4</option></select></label>
+            <label>Page limit<select name="page_limit"><option value="1">One page</option><option value="2">Allow two pages</option></select></label>
+            <label class="full">Default export folder (optional)<input name="export_folder" maxlength="1000" placeholder="Downloads / Career Workspace Docs"></label>
+            <label class="inline-check full"><input name="auto_enabled" type="checkbox"> Automatically prepare resume drafts for matching opportunities</label>
+            <label>Minimum fit (%)<input name="auto_threshold" type="number" min="0" max="100"></label>
+            <label>Drafts per search<input name="auto_limit" type="number" min="1" max="12"></label>
+            <label class="inline-check"><input name="auto_idle_only" type="checkbox"> Wait for low computer activity</label>
+            <label class="inline-check"><input name="auto_on_battery" type="checkbox"> Allow preparation on battery</label>
+          </div>
+          <div class="actions form-actions"><button class="primary" type="submit">Save resume settings</button></div>
+        </form>
+        <div class="panel form-panel" id="modelSettingsPanel"><div class="section-heading"><div><h2>Local writing model</h2><p class="muted">Choose a model for this computer or use offline writing.</p></div><button class="secondary" id="refreshHardware" type="button">Inspect again</button></div><div id="settingsHardware" class="hardware-grid"></div><div id="settingsModels"></div></div>
         <div class="panel form-panel"><h2>Workspace backup</h2><p class="muted">Export or restore your profile, search preferences and application records. This development backup keeps PDF files separate.</p><div class="actions"><a class="secondary button-link" href="/api/backup" download>Export backup</a><label class="file-label">Choose backup<input type="file" id="backupFile" accept=".json,application/json"></label><button class="secondary" id="previewBackup" type="button">Preview restore</button><button class="primary" id="restoreBackup" type="button" hidden>Restore records</button></div><p id="backupStatus" class="muted" role="status"></p></div>
         <div class="panel form-panel"><h2>Updates</h2><p class="muted">Checks and installation are controlled by you.</p><button class="secondary" id="settingsUpdate" type="button">Check for updates</button><p id="updateStatus" class="muted" role="status"></p></div>
       </section>
     </main>
   </div>
   <dialog id="reviewDialog" aria-labelledby="reviewTitle"><div class="dialog-inner"><div class="section-heading"><div><span class="muted" id="reviewCompany"></span><h2 id="reviewTitle"></h2></div><button class="close-button" type="button" id="closeReview" aria-label="Close review">×</button></div><div id="reviewMeta" class="muted"></div><div id="reviewActions" class="actions"></div><div class="divider"></div><h3>Qualification fit</h3><div id="reviewFit" class="fit-summary"></div><h3>Requirements and profile evidence</h3><div id="reviewRequirements"></div><h3>Job description</h3><div id="reviewDescription" class="description"></div></div></dialog>
+  <dialog id="editorReviewDialog" aria-labelledby="editorReviewTitle"><div class="dialog-inner"><div class="section-heading"><h2 id="editorReviewTitle">Review new or changed content</h2><button class="close-button" id="closeEditorReview" type="button" aria-label="Close review">×</button></div><p class="muted">Confirm statements and skills that accurately reflect your experience. Edit or remove anything else before export.</p><div id="editorReviewItems" class="editor-review-list"></div><label class="inline-check"><input type="checkbox" id="editorConfirmAll"> Confirm every included item above</label><div class="actions"><button class="primary" id="editorConfirmSave" type="button" disabled>Save checked PDF</button><button class="secondary" id="editorReturnEdit" type="button">Return to editing</button></div></div></dialog>
+  <dialog id="editorExportDialog" aria-labelledby="editorExportTitle"><div class="dialog-inner"><div class="section-heading"><h2 id="editorExportTitle">Export checked PDF</h2><button type="button" class="close-button" id="closeEditorExport" aria-label="Close export">×</button></div><p class="muted">Your checked internal copy is saved. Choose a destination for the exported PDF.</p><label>Save PDF as<input id="editorExportPath" maxlength="2000"></label><div class="actions"><button class="secondary" type="button" id="editorBrowseExport" hidden>Choose location…</button><button class="primary" type="button" id="editorWriteExport">Export PDF</button><a id="editorDownloadExport" class="secondary button-link" download="Resume.pdf">Download PDF</a></div><div id="editorExportHistory" class="document-list"></div><p id="editorExportStatus" class="muted small" role="status"></p></div></dialog>
 </body>
 </html>

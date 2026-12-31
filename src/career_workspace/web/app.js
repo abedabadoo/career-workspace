@@ -45,7 +45,11 @@ async function request(path, { method = "GET", data, raw } = {}) {
   }
   const response = await fetch(path, options);
   const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(result.detail || "This action could not be completed.");
+  if (!response.ok) {
+    const error = new Error(typeof result.detail === "string" ? result.detail : "This action could not be completed. Check the supplied details.");
+    error.status = response.status;
+    throw error;
+  }
   return result;
 }
 
@@ -342,12 +346,12 @@ function renderHardware() {
     if (!hardwareInfo) continue;
     const values = [
       ["Computer", hardwareInfo.system + " · " + hardwareInfo.architecture],
-      ["CPU threads", hardwareInfo.logical_cpu_threads || "Unavailable"],
-      ["Total memory", hardwareInfo.total_memory_gib + " GB"],
-      ["Available memory", hardwareInfo.available_memory_gib + " GB"],
-      ["Free storage", hardwareInfo.free_disk_gib + " GB"],
-      ["Writing setup", "No AI required"],
+      ["Processor", hardwareInfo.cpu_name || hardwareInfo.architecture],
+      ["CPU", hardwareInfo.physical_cpu_cores + " cores · " + hardwareInfo.logical_cpu_threads + " threads"],
+      ["Memory", hardwareInfo.available_memory_gib + " / " + hardwareInfo.total_memory_gib + " GiB free"],
+      ["Free storage", hardwareInfo.free_disk_gib + " GiB"],
     ];
+    for (const gpu of hardwareInfo.gpus || []) values.push(["Graphics", gpu.name + (gpu.memory_type === "unified" ? " · Unified memory" : ` · ${gpu.dedicated_gib} GiB VRAM`)]);
     for (const [label, amount] of values) {
       const item = node("div", null, "hardware-cell");
       item.append(node("span", label), node("strong", amount));
@@ -357,8 +361,7 @@ function renderHardware() {
 }
 
 async function loadHardware() {
-  hardwareInfo = await request("/api/hardware");
-  renderHardware();
+  await loadModels(true);
 }
 
 function renderView() {
@@ -376,7 +379,7 @@ function renderView() {
   if (onboarding) {
     const titles = ["Welcome to your workspace", "Your experience", "Your job search", "You're ready"];
     const copy = [
-      "This application stores your profile and documents locally. Inspect the computer you are using, then continue without a model in this development build.",
+      "Your profile and documents stay on this computer. Choose an optional local writing model for your hardware, or continue with offline writing.",
       "Import a resume, paste text or enter the details yourself. Nothing is added to your profile until you save it.",
       "Choose your target roles, work country and any public employer boards you want to monitor. You can change these preferences later.",
       "Your workspace is set up. Add an opportunity manually or start a search of your selected public boards.",
@@ -386,8 +389,9 @@ function renderView() {
     $("wizardTitle").textContent = titles[step];
     $("wizardCopy").textContent = copy[step];
     $("wizardHardware").hidden = step !== 0;
+    $("wizardModelSection").hidden = step !== 0;
     $("wizardBack").hidden = step === 0;
-    $("wizardNext").textContent = ["Continue without AI", "Save and continue", "Save and continue", "Open opportunities"][step];
+    $("wizardNext").textContent = ["Continue setup", "Save and continue", "Save and continue", "Open opportunities"][step];
     Array.from($("wizardSteps").children).forEach((item, index) => item.classList.toggle("active", index <= step));
     if (step === 1) $("view-profile").hidden = false;
     if (step === 2) $("view-settings").hidden = false;
@@ -403,6 +407,8 @@ function showView(view) {
   currentView = view;
   renderView();
   window.scrollTo(0, 0);
+  if (view === "resume") resumeViewOpened();
+  if (view === "settings") loadModels(false).catch((error) => notify(error.message, true));
 }
 
 function renderSources() {
@@ -503,67 +509,7 @@ function renderJobs() {
   applied.sort((a, b) => (b.applied_at || "").localeCompare(a.applied_at || ""));
   appliedList.replaceChildren(...applied.map((job) => jobRow(job, true)));
   if (!applied.length) empty(appliedList, "Applications you mark as applied will appear here.");
-  const current = $("resumeJob").value;
-  $("resumeJob").replaceChildren(node("option", "General resume"));
-  $("resumeJob").firstChild.value = "";
-  for (const job of state.jobs) {
-    const option = node("option", job.title + " · " + job.company);
-    option.value = job.id;
-    $("resumeJob").append(option);
-  }
-  if (state.jobs.some((job) => job.id === current)) $("resumeJob").value = current;
-  renderResumeTarget();
-}
-
-function renderResumeTarget() {
-  const job = state.jobs.find((entry) => entry.id === $("resumeJob").value);
-  const details = $("resumeJobDetails");
-  const priorities = $("resumePriorities");
-  details.replaceChildren();
-  priorities.hidden = !job;
-  if (!job) {
-    details.textContent = "Build a general resume from your saved profile.";
-    priorities.replaceChildren();
-    priorities.dataset.key = "";
-    return;
-  }
-  details.append(node("p", job.company + " · " + (job.location || "Location unknown")), fitBadge(job.fit));
-  const key = `${job.id}:${state.revision}:${job.updated_at || ""}:${job.description.length}`;
-  if (priorities.dataset.key === key) return;
-  priorities.dataset.key = key;
-  priorities.replaceChildren(node("p", "Loading job priorities…", "muted small"));
-  request("/api/jobs/" + job.id + "/fit").then((result) => {
-    if (priorities.dataset.key !== key) return;
-    const relevant = result.matches.filter((match) => ["core", "required", "duties"].includes(match.requirement.priority) && match.requirement.kind !== "experience" && match.requirement.kind !== "degree").slice(0, 7);
-    priorities.replaceChildren(node("strong", "Target priorities"));
-    if (!relevant.length) priorities.append(node("p", "Add the job's description to see specific priorities.", "muted small"));
-    else for (const match of relevant) priorities.append(node("span", match.requirement.label, "priority-chip " + match.status));
-  }).catch(() => { if (priorities.dataset.key === key) priorities.textContent = "Job priorities are temporarily unavailable."; });
-}
-
-function renderDocuments() {
-  const container = $("documentList");
-  container.replaceChildren();
-  if (!state.documents.length) return empty(container, "Your checked PDFs will appear here after you build a resume.");
-  for (const version of state.documents) {
-    const item = node("div", null, "document-row");
-    const job = state.jobs.find((entry) => entry.id === version.job_id);
-    const target = job || version.checks?.target;
-    item.append(node("strong", target ? target.title + " · " + target.company : "Verified resume"),
-      node("span", dateText(version.created_at) + " · Profile revision " + version.profile_revision, "muted small"));
-    const selected = version.checks?.selection;
-    if (selected) item.append(node("span", `${selected.selected_evidence_ids.length} confirmed accomplishments · ${selected.selected_skills.length} skills${selected.omitted_evidence_ids.length ? ` · ${selected.omitted_evidence_ids.length} source bullets left in profile` : ""}`, "muted small"));
-    const actions = node("div", null, "actions");
-    const open = button("Open PDF", async () => {
-      try { await request("/api/documents/" + version.id + "/open", { method: "POST" }); } catch (error) { notify(error.message, true); }
-    });
-    const download = node("a", "Download PDF", "secondary button-link");
-    download.href = "/api/documents/" + version.id + "/pdf";
-    download.download = "Resume.pdf";
-    actions.append(open, download);
-    item.append(actions);
-    container.append(item);
-  }
+  refreshResumeTargets();
 }
 
 async function reviewJob(job) {
@@ -583,9 +529,7 @@ async function reviewJob(job) {
     }),
     button("Create resume", () => {
       dialog.close();
-      showView("resume");
-      $("resumeJob").value = job.id;
-      renderResumeTarget();
+      resumeOpenJob(job.id).catch((error) => notify(error.message, true));
     }, "primary"),
     button(job.state === "applied" ? "Undo applied" : "Mark as applied", async () => {
       try { await markJob(job, job.state === "applied" ? "opportunity" : "applied"); dialog.close(); } catch (error) { notify(error.message, true); }
@@ -691,22 +635,6 @@ async function removeOldPostings() {
   notify(`${result.removed} old posting${result.removed === 1 ? "" : "s"} removed.`);
 }
 
-async function buildResume() {
-  if (profileDirty) throw new Error("Save your profile changes before building a resume.");
-  $("resumeBuildStatus").textContent = "Building and checking the PDF…";
-  try {
-    await request("/api/resumes", { method: "POST", data: {
-      expected_revision: state.revision, job_id: $("resumeJob").value || null,
-    } });
-    await refresh();
-    $("resumeBuildStatus").textContent = "Checked PDF saved.";
-    notify("Your checked PDF is available in Saved PDFs.");
-  } catch (error) {
-    $("resumeBuildStatus").textContent = error.message;
-    throw error;
-  }
-}
-
 async function previewBackup() {
   const file = $("backupFile").files[0];
   if (!file) throw new Error("Choose a backup file first.");
@@ -738,6 +666,11 @@ async function checkUpdates() {
 
 async function nextWizard() {
   const step = state.onboarding_step;
+  if (step === 0 && resumeSettings && $("wizardWritingMode").value !== resumeSettings.mode) {
+    fillResumeSettings(await request("/api/editor/settings", { method: "PUT", data: {
+      ...resumeSettings, workflow: "professional", mode: $("wizardWritingMode").value,
+    } }));
+  }
   if (step === 1) await saveProfile();
   if (step === 2) await savePreferences();
   await request("/api/onboarding", { method: "POST", data: { step: Math.min(step + 1, 4) } });
@@ -756,7 +689,7 @@ async function refresh(forceForms = false) {
   if (forceForms || (!preferencesDirty && JSON.stringify(previous?.preferences) !== JSON.stringify(state.preferences))) fillPreferences(state.preferences);
   renderJobs();
   renderSources();
-  renderDocuments();
+  renderSavedDocuments();
   renderView();
 }
 
@@ -824,8 +757,7 @@ function bindActions() {
   $("fitFilter").addEventListener("change", renderJobs);
   $("jobSort").addEventListener("change", renderJobs);
   $("closeReview").addEventListener("click", () => $("reviewDialog").close());
-  $("resumeJob").addEventListener("change", renderResumeTarget);
-  $("buildResume").addEventListener("click", (event) => clicked(event.currentTarget, buildResume));
+  bindResumeEditor();
   $("refreshHardware").addEventListener("click", (event) => clicked(event.currentTarget, loadHardware));
   $("backupFile").addEventListener("change", () => { backupText = ""; $("restoreBackup").hidden = true; $("backupStatus").textContent = ""; });
   $("previewBackup").addEventListener("click", (event) => clicked(event.currentTarget, previewBackup));
@@ -848,6 +780,7 @@ async function start() {
     }
     bindActions();
     await refresh(true);
+    await loadResumeSettings();
     $("connection").hidden = true;
     $("shell").hidden = false;
     if (window.innerWidth <= 900) {
