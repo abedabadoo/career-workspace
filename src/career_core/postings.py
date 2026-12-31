@@ -4,6 +4,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 import ipaddress
 import re
+from typing import Literal
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from pydantic import Field, field_validator, model_validator
@@ -61,6 +62,8 @@ class JobPosting(LocalModel):
     company: str = Field(min_length=1, max_length=250)
     title: str = Field(min_length=1, max_length=250)
     location: str = Field(default="", max_length=300)
+    location_countries: list[str] = Field(default_factory=list, max_length=10)
+    workplace_type: Literal["remote", "hybrid", "on-site", "unspecified"] = "unspecified"
     description: str = Field(default="", max_length=40000)
     source: str = Field(default="manual", max_length=50)
     ats_board: str = Field(default="", max_length=100)
@@ -68,15 +71,30 @@ class JobPosting(LocalModel):
     provider_id: str | None = Field(default=None, max_length=250)
     company_name_verified: bool = True
     posted_at: datetime | None = None
+    date_source: Literal["unknown", "user_reported", "first_published", "last_published", "provider_reported"] = "unknown"
+    date_checked_at: datetime | None = None
     updated_at: datetime | None = None
     first_seen_at: datetime = Field(default_factory=utc_now)
+    source_urls: list[str] = Field(default_factory=list, max_length=20)
 
     @field_validator("url")
     @classmethod
     def valid_url(cls, value: str) -> str:
         return public_posting_url(value)
 
-    @field_validator("posted_at", "updated_at", "first_seen_at")
+    @field_validator("source_urls")
+    @classmethod
+    def valid_links(cls, values: list[str]) -> list[str]:
+        if any(len(value) > 3000 for value in values):
+            raise ValueError("A posting URL is too long.")
+        return list(dict.fromkeys(public_posting_url(value) for value in values))
+
+    @field_validator("location_countries")
+    @classmethod
+    def valid_countries(cls, values: list[str]) -> list[str]:
+        return list(dict.fromkeys(value[:100].strip() for value in values if value.strip()))
+
+    @field_validator("posted_at", "date_checked_at", "updated_at", "first_seen_at")
     @classmethod
     def timezone_present(cls, value: datetime | None) -> datetime | None:
         if value is None:
@@ -88,6 +106,11 @@ class JobPosting(LocalModel):
         self.provider_id = provider_identity(self.model_dump())
         if self.posted_at is not None and self.posted_at > utc_now():
             self.posted_at = None
+        if self.posted_at is None:
+            self.date_source = "unknown"
+        elif self.date_source == "unknown":
+            self.date_source = "user_reported" if self.source == "manual" else "provider_reported"
+        self.source_urls = list(dict.fromkeys([self.url, *self.source_urls]))[:20]
         return self
 
     @property

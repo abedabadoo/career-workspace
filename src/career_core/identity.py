@@ -1,6 +1,7 @@
 """Verified public provider posting identity."""
 import re
 from urllib.parse import urlsplit
+from uuid import UUID
 
 
 def greenhouse_opening(board, internal_job_id):
@@ -9,6 +10,16 @@ def greenhouse_opening(board, internal_job_id):
     if re.fullmatch(r"[A-Za-z0-9_-]{1,100}", board) and re.fullmatch(r"\d{1,20}", internal):
         return f"greenhouse:{board.lower()}:{internal}"
     return None
+
+
+def uuid_opening(provider: str, board: str, identifier: str) -> str | None:
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", board) or not re.fullmatch(r"[0-9a-fA-F-]{36}", identifier):
+        return None
+    try:
+        parsed = UUID(identifier)
+    except ValueError:
+        return None
+    return f"{provider}:{board.lower()}:{parsed}"
 
 
 def provider_identity(job: dict) -> str | None:
@@ -29,7 +40,7 @@ def provider_identity(job: dict) -> str | None:
                 )
                 if match:
                     provider = "ashby" if host == "jobs.ashbyhq.com" else "lever"
-                    return f"{provider}:{match[1].lower()}:{match[2].lower()}"
+                    return uuid_opening(provider, match[1], match[2])
             elif host in {"linkedin.com", "www.linkedin.com"}:
                 match = re.fullmatch(r"/(?:comm/)?jobs/view/(?:[^/]+-)?(\d{1,20})/?", parts.path)
                 if match:
@@ -38,8 +49,8 @@ def provider_identity(job: dict) -> str | None:
             continue
     source = job.get("source")
     board, public_id = str(job.get("ats_board") or ""), str(job.get("public_job_id") or "")
-    if source in {"greenhouse", "lever", "ashby"} and re.fullmatch(r"[A-Za-z0-9_-]{1,100}", board):
-        pattern = r"\d{1,20}" if source == "greenhouse" else r"[0-9a-fA-F-]{36}"
-        if re.fullmatch(pattern, public_id):
-            return f"{source}:{board.lower()}:{public_id.lower()}"
+    if source == "greenhouse":
+        return greenhouse_opening(board, public_id)
+    if source in {"lever", "lever-eu", "ashby"}:
+        return uuid_opening("lever" if source == "lever-eu" else source, board, public_id)
     return None

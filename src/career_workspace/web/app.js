@@ -5,10 +5,11 @@ let state;
 let currentView = "opportunities";
 let profileDirty = false;
 let preferencesDirty = false;
-let sourceResults = [];
 let backupText = "";
 let hardwareInfo = null;
 let noticeTimeout;
+let refreshSequence = 0;
+let requestedSearch = false;
 
 function node(tag, text, className) {
   const item = document.createElement(tag);
@@ -72,10 +73,24 @@ function terms(value) {
   return [...new Set(value.split(/[\r\n,;]+/).map((part) => part.trim()).filter(Boolean))];
 }
 
-function dateText(value) {
+function dateText(value, utc = false) {
   if (!value) return "Date unknown";
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "Date unknown" : date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  const options = { month: "short", day: "numeric", year: "numeric" };
+  if (utc) options.timeZone = "UTC";
+  return Number.isNaN(date.getTime()) ? "Date unknown" : date.toLocaleDateString(undefined, options);
+}
+
+function postedText(job) {
+  if (!job.posted_at) return "Posting date unknown";
+  const prefix = job.date_source === "last_published" ? "Last published " : job.date_source === "user_reported" ? "Entered date " : "Posted ";
+  return prefix + dateText(job.posted_at, job.date_source === "user_reported");
+}
+
+function timeText(value) {
+  if (!value) return "—";
+  const date = new Date(value);
+  return date.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
 function empty(container, message) {
@@ -198,17 +213,25 @@ function collectProfile() {
 
 async function saveProfile() {
   const profile = collectProfile();
-  await request("/api/profile", { method: "PUT", data: { expected_revision: state.revision, profile } });
+  const result = await request("/api/profile", { method: "PUT", data: { expected_revision: state.revision, profile } });
   profileDirty = false;
   await refresh();
+  return result.warnings || [];
 }
 
 function fillPreferences(preferences) {
   const form = $("preferencesForm");
   form.elements.target_titles.value = preferences.target_titles.join("\n");
   form.elements.location.value = preferences.location || "";
+  form.elements.country.value = preferences.country || "";
   form.elements.include_remote.checked = preferences.include_remote;
-  form.elements.greenhouse_boards.value = preferences.greenhouse_boards.join("\n");
+  form.elements.open_to_relocation.checked = preferences.open_to_relocation;
+  form.elements.search_interval_minutes.value = preferences.search_interval_minutes;
+  form.elements.minimum_fit.value = preferences.minimum_fit;
+  for (const provider of ["greenhouse", "lever", "lever_eu", "ashby"]) {
+    const name = provider + "_boards";
+    form.elements[name].value = preferences[name].join("\n");
+  }
   preferencesDirty = false;
 }
 
@@ -216,11 +239,65 @@ async function savePreferences() {
   const form = $("preferencesForm");
   await request("/api/preferences", { method: "PUT", data: {
     target_titles: lines(form.elements.target_titles.value),
-    location: form.elements.location.value.trim(), country: state.preferences.country,
-    include_remote: form.elements.include_remote.checked, greenhouse_boards: lines(form.elements.greenhouse_boards.value),
+    location: form.elements.location.value.trim(), country: form.elements.country.value.trim(),
+    include_remote: form.elements.include_remote.checked, open_to_relocation: form.elements.open_to_relocation.checked,
+    greenhouse_boards: lines(form.elements.greenhouse_boards.value), lever_boards: lines(form.elements.lever_boards.value),
+    lever_eu_boards: lines(form.elements.lever_eu_boards.value), ashby_boards: lines(form.elements.ashby_boards.value),
+    search_interval_minutes: Number(form.elements.search_interval_minutes.value), minimum_fit: Number(form.elements.minimum_fit.value),
+    monitoring_enabled: state.search.monitoring_enabled,
   } });
   preferencesDirty = false;
   await refresh();
+}
+
+function appendBoard(provider, board) {
+  const names = { greenhouse: "greenhouse_boards", lever: "lever_boards", "lever-eu": "lever_eu_boards", ashby: "ashby_boards" };
+  const field = $("preferencesForm").elements[names[provider]];
+  if (!field || !/^[A-Za-z0-9_-]{1,100}$/.test(board)) throw new Error("Use a valid public employer board name.");
+  const values = lines(field.value);
+  if (!values.some((value) => value.toLowerCase() === board.toLowerCase())) {
+    if (values.length >= 20) throw new Error("Choose up to 20 boards per provider.");
+    field.value = [...values, board].join("\n");
+    preferencesDirty = true;
+    return true;
+  }
+  return false;
+}
+
+async function loadCatalog() {
+  const { boards } = await request("/api/search/catalog");
+  const container = $("boardCatalog");
+  container.replaceChildren();
+  for (const board of boards) {
+    const label = node("label", null, "inline-check catalog-item");
+    const type = document.createElement("input");
+    type.type = "checkbox";
+    type.dataset.provider = board.provider;
+    type.dataset.board = board.board;
+    label.append(type, node("span", board.company));
+    container.append(label);
+  }
+}
+
+function addCatalogBoards() {
+  let added = 0;
+  for (const choice of $("boardCatalog").querySelectorAll("input:checked")) {
+    added += Number(appendBoard(choice.dataset.provider, choice.dataset.board));
+    choice.checked = false;
+  }
+  notify(added ? `${added} board${added === 1 ? "" : "s"} added. Save search preferences to use them.` : "Choose one or more new employer boards.");
+}
+
+function addBoardUrl() {
+  let url;
+  try { url = new URL($("boardUrl").value.trim()); } catch (_) { throw new Error("Enter the career board's public URL."); }
+  const hosts = { "job-boards.greenhouse.io": "greenhouse", "boards.greenhouse.io": "greenhouse", "jobs.lever.co": "lever", "jobs.eu.lever.co": "lever-eu", "jobs.ashbyhq.com": "ashby" };
+  const provider = hosts[url.hostname.toLowerCase()];
+  const board = url.pathname.split("/")[1];
+  if (!provider || !["https:", "http:"].includes(url.protocol) || url.username || url.password) throw new Error("Use a Greenhouse, Lever or Ashby career board URL.");
+  const added = appendBoard(provider, board);
+  $("boardUrl").value = "";
+  notify(added ? "Board added. Save search preferences to use it." : "This board is already listed.");
 }
 
 function useSuggestion(suggestion) {
@@ -301,7 +378,7 @@ function renderView() {
     const copy = [
       "This application stores your profile and documents locally. Inspect the computer you are using, then continue without a model in this development build.",
       "Import a resume, paste text or enter the details yourself. Nothing is added to your profile until you save it.",
-      "Choose your target roles and any public Greenhouse boards you want to search. You can change these preferences later.",
+      "Choose your target roles, work country and any public employer boards you want to monitor. You can change these preferences later.",
       "Your workspace is set up. Add an opportunity manually or start a search of your selected public boards.",
     ];
     $("breadcrumb").textContent = "Welcome / Setup";
@@ -329,25 +406,69 @@ function showView(view) {
 }
 
 function renderSources() {
+  const search = state.search;
   const result = $("sourceResults");
   result.replaceChildren();
-  if (!sourceResults.length) {
-    const configured = state.preferences.greenhouse_boards.length;
-    result.append(node("p", configured ? configured + " configured board" + (configured === 1 ? "" : "s") + ". Choose Search Greenhouse to check now." : "Add a public board name under Settings, or add a job posting directly.", "muted"));
+  const count = search.sources.length;
+  $("monitorCaption").textContent = `${count} configured employer board${count === 1 ? "" : "s"} · Every ${state.preferences.search_interval_minutes} minutes when enabled`;
+  $("monitorToggle").textContent = search.monitoring_enabled ? "Pause monitoring" : "Start monitoring";
+  $("searchNow").textContent = search.running ? "Searching…" : "Search now";
+  $("searchNow").disabled = search.running;
+  $("cancelSearch").hidden = !search.running;
+  const progress = search.running ? `Searching ${search.processed || 0} of ${search.total || count} boards` : search.monitoring_enabled ? "Monitoring on" : "Monitoring paused";
+  const segments = [progress];
+  if (search.last_check) segments.push("Last check " + timeText(search.last_check));
+  if (search.monitoring_enabled && search.next_check && !search.running) segments.push("Next check " + timeText(search.next_check));
+  $("monitorState").textContent = segments.join(" · ");
+  $("sourceProblemCount").textContent = `${search.problem_count} need attention`;
+  $("sourceProblemCount").hidden = !search.problem_count;
+  $("clearProblems").hidden = !search.problem_count;
+  if (!count) {
+    result.append(node("p", "Add public employer boards in Settings or save a posting directly.", "muted"));
     return;
   }
-  sourceResults.forEach((source) => {
+  const labels = { checked: "Checked", pending: "Waiting for first check", blocked: "Provider limited access", partial: "Partial results", error: "Could not read board", unavailable: "Board unavailable", cancelled: "Paused" };
+  const providers = { greenhouse: "Greenhouse", lever: "Lever", "lever-eu": "Lever EU", ashby: "Ashby" };
+  search.sources.forEach((source) => {
     const row = node("div", null, "source-row");
-    row.append(node("strong", source.board), node("span", source.status + " · " + source.checked + " checked · " + source.new + " new · " + source.already_saved + " saved. " + source.message));
+    const title = node("div", null, "source-title");
+    const link = node("a", source.board);
+    link.href = source.url; link.target = "_blank"; link.rel = "noopener noreferrer";
+    title.append(link, node("span", providers[source.provider] || source.provider, "small"));
+    const detail = node("div", null, "source-detail");
+    const statusText = search.active_source === source.key && search.running ? "Checking now…" : labels[source.status] || source.status;
+    detail.append(node("strong", statusText), node("span", `${source.checked} checked · ${source.new} new · ${source.already_saved} saved · ${source.filtered || 0} filtered`), node("span", source.message));
+    const reasons = { location: "outside work country or mode", occupation: "different career field", target: "outside target roles", minimum_fit: "below minimum fit", provider: "omitted by source" };
+    const filters = Object.entries(source.filter_reasons || {}).filter(([, count]) => count > 0);
+    if (filters.length) detail.append(node("span", filters.map(([reason, count]) => `${count} ${reasons[reason] || reason}`).join(" · "), "small"));
+    if (source.invalid) detail.append(node("span", `${source.invalid} incomplete records.`));
+    if (source.verified_dates || source.dates_pending) detail.append(node("span", `${source.verified_dates || 0} posting dates verified · ${source.dates_pending || 0} still unknown in this pass`));
+    if (source.retry_at && ["blocked", "error", "unavailable", "pending"].includes(source.status)) detail.append(node("span", "Next request after " + timeText(source.retry_at)));
+    if (source.last_checked_at) detail.append(node("span", "Last checked " + timeText(source.last_checked_at), "small"));
+    if (!source.resolved && ["blocked", "error", "partial", "unavailable"].includes(source.status)) row.classList.add("source-problem");
+    row.append(title, detail);
     result.append(row);
   });
+}
+
+function fitBadge(fit) {
+  if (!fit || fit.score === null) return node("span", "Not rated", "fit-chip unrated");
+  const badge = node("span", `${fit.score}% ${fit.band}`, "fit-chip " + fit.band);
+  badge.title = `Qualification fit · ${fit.confidence} confidence`;
+  return badge;
 }
 
 function jobRow(job, applied = false) {
   const row = node("div", null, "job-row");
   const detail = node("div", null, "job-main");
   detail.append(node("strong", job.title), node("span", job.company + (job.company_name_verified ? "" : " (board name)") + " · " + (job.location || "Location unknown") + " · " + job.source));
-  const date = node("span", applied && job.applied_at ? "Applied " + dateText(job.applied_at) : dateText(job.posted_at), "job-date");
+  const meta = node("div", null, "job-meta");
+  if (!applied) {
+    meta.append(fitBadge(job.fit));
+    if (job.fit?.eligibility === "excluded") meta.append(node("span", "Location or career conflict", "small danger"));
+    else if (job.fit?.eligibility === "review") meta.append(node("span", "Requirements to check", "small muted"));
+  }
+  meta.append(node("span", applied && job.applied_at ? "Applied " + dateText(job.applied_at) : postedText(job), "job-date"));
   const actions = node("div", null, "row-actions");
   actions.append(button("Review", () => reviewJob(job)));
   actions.append(button(applied ? "Undo applied" : "Applied?", async () => {
@@ -356,7 +477,7 @@ function jobRow(job, applied = false) {
   if (!applied) actions.append(button("Remove", async () => {
     try { await markJob(job, "removed"); } catch (error) { notify(error.message, true); }
   }, "text-button danger"));
-  row.append(detail, date, actions);
+  row.append(detail, meta, actions);
   return row;
 }
 
@@ -367,11 +488,19 @@ function renderJobs() {
   $("appliedCount").textContent = applied.length;
   $("documentCount").textContent = state.documents.length;
   const search = $("jobFilter").value.toLowerCase();
-  const shown = opportunities.filter((job) => (job.title + " " + job.company + " " + job.location).toLowerCase().includes(search));
+  const fitFilter = $("fitFilter").value;
+  const shown = opportunities.filter((job) => (job.title + " " + job.company + " " + job.location).toLowerCase().includes(search) &&
+    (fitFilter === "all" || (fitFilter === "excluded" ? job.fit?.eligibility === "excluded" : job.fit?.band === fitFilter && job.fit?.eligibility !== "excluded")));
+  const sort = $("jobSort").value;
+  const dates = (job) => job.posted_at ? new Date(job.posted_at).getTime() : -Infinity;
+  if (sort === "date") shown.sort((a, b) => dates(b) - dates(a));
+  if (sort === "fit") shown.sort((a, b) => (b.fit?.score ?? -1) - (a.fit?.score ?? -1) || dates(b) - dates(a));
+  if (sort === "name") shown.sort((a, b) => a.title.localeCompare(b.title));
   const opportunityList = $("opportunityList");
   opportunityList.replaceChildren(...shown.map((job) => jobRow(job)));
   if (!shown.length) empty(opportunityList, opportunities.length ? "No opportunities match this filter." : "No opportunities yet. Search a board or add a posting.");
   const appliedList = $("appliedList");
+  applied.sort((a, b) => (b.applied_at || "").localeCompare(a.applied_at || ""));
   appliedList.replaceChildren(...applied.map((job) => jobRow(job, true)));
   if (!applied.length) empty(appliedList, "Applications you mark as applied will appear here.");
   const current = $("resumeJob").value;
@@ -388,7 +517,28 @@ function renderJobs() {
 
 function renderResumeTarget() {
   const job = state.jobs.find((entry) => entry.id === $("resumeJob").value);
-  $("resumeJobDetails").textContent = job ? job.company + " · " + (job.location || "Location unknown") : "Build a general resume from your saved profile.";
+  const details = $("resumeJobDetails");
+  const priorities = $("resumePriorities");
+  details.replaceChildren();
+  priorities.hidden = !job;
+  if (!job) {
+    details.textContent = "Build a general resume from your saved profile.";
+    priorities.replaceChildren();
+    priorities.dataset.key = "";
+    return;
+  }
+  details.append(node("p", job.company + " · " + (job.location || "Location unknown")), fitBadge(job.fit));
+  const key = `${job.id}:${state.revision}:${job.updated_at || ""}:${job.description.length}`;
+  if (priorities.dataset.key === key) return;
+  priorities.dataset.key = key;
+  priorities.replaceChildren(node("p", "Loading job priorities…", "muted small"));
+  request("/api/jobs/" + job.id + "/fit").then((result) => {
+    if (priorities.dataset.key !== key) return;
+    const relevant = result.matches.filter((match) => ["core", "required", "duties"].includes(match.requirement.priority) && match.requirement.kind !== "experience" && match.requirement.kind !== "degree").slice(0, 7);
+    priorities.replaceChildren(node("strong", "Target priorities"));
+    if (!relevant.length) priorities.append(node("p", "Add the job's description to see specific priorities.", "muted small"));
+    else for (const match of relevant) priorities.append(node("span", match.requirement.label, "priority-chip " + match.status));
+  }).catch(() => { if (priorities.dataset.key === key) priorities.textContent = "Job priorities are temporarily unavailable."; });
 }
 
 function renderDocuments() {
@@ -398,8 +548,11 @@ function renderDocuments() {
   for (const version of state.documents) {
     const item = node("div", null, "document-row");
     const job = state.jobs.find((entry) => entry.id === version.job_id);
-    item.append(node("strong", job ? job.title + " · " + job.company : "Verified resume"),
+    const target = job || version.checks?.target;
+    item.append(node("strong", target ? target.title + " · " + target.company : "Verified resume"),
       node("span", dateText(version.created_at) + " · Profile revision " + version.profile_revision, "muted small"));
+    const selected = version.checks?.selection;
+    if (selected) item.append(node("span", `${selected.selected_evidence_ids.length} confirmed accomplishments · ${selected.selected_skills.length} skills${selected.omitted_evidence_ids.length ? ` · ${selected.omitted_evidence_ids.length} source bullets left in profile` : ""}`, "muted small"));
     const actions = node("div", null, "actions");
     const open = button("Open PDF", async () => {
       try { await request("/api/documents/" + version.id + "/open", { method: "POST" }); } catch (error) { notify(error.message, true); }
@@ -418,7 +571,7 @@ async function reviewJob(job) {
   dialog.dataset.job = job.id;
   $("reviewTitle").textContent = job.title;
   $("reviewCompany").textContent = job.company + (job.company_name_verified ? "" : " · board name");
-  $("reviewMeta").textContent = (job.location || "Location unknown") + " · " + dateText(job.posted_at) + " · " + job.source;
+  $("reviewMeta").textContent = (job.location || "Location unknown") + " · " + postedText(job) + " · " + job.source;
   $("reviewDescription").textContent = job.description || "No job description was supplied for this posting.";
   const postingLink = node("a", "Original posting link");
   postingLink.href = job.url;
@@ -439,22 +592,45 @@ async function reviewJob(job) {
     }),
     postingLink,
   );
+  $("reviewFit").replaceChildren(node("p", "Comparing the posting with your saved profile…", "muted"));
   $("reviewRequirements").replaceChildren(node("p", "Analyzing available source text…", "muted"));
   if (!dialog.open) dialog.showModal();
   try {
-    const result = await request("/api/jobs/" + job.id + "/requirements");
+    const result = await request("/api/jobs/" + job.id + "/fit");
     if (dialog.dataset.job !== job.id) return;
+    const summary = $("reviewFit");
+    summary.replaceChildren();
+    const badges = node("div", null, "fit-heading");
+    badges.append(fitBadge(result), node("span", `${result.confidence} confidence`, "muted small"));
+    if (result.eligibility === "excluded") badges.append(node("span", "Location or career conflict", "problem-count"));
+    else if (result.eligibility === "review") badges.append(node("span", "Review eligibility", "problem-count"));
+    summary.append(badges);
+    const reasons = node("ul", null, "fit-reasons");
+    for (const reason of result.reasons) reasons.append(node("li", reason));
+    summary.append(reasons);
     const list = $("reviewRequirements");
     list.replaceChildren();
-    for (const item of result.requirements) {
+    const sections = { core: "Primary specialty", required: "Required", duties: "Responsibility", preferred: "Preferred" };
+    const statuses = { supported: "Supported", related: "Related evidence", missing: "Missing evidence", unknown: "Needs verification" };
+    for (const match of result.matches) {
+      const item = match.requirement;
       const line = node("div", null, "requirement");
-      const section = { required: "Required", duties: "Responsibility", preferred: "Preferred" }[item.section];
-      line.append(node("strong", item.label), node("small", section + " · " + item.source));
+      const heading = node("div", null, "requirement-heading");
+      heading.append(node("strong", item.label), node("span", statuses[match.status], "match-status " + match.status));
+      line.append(heading, node("small", sections[item.priority] + " · " + item.source), node("p", match.explanation, "requirement-explanation"));
+      if (match.evidence.length) {
+        const details = node("details", null, "evidence-details");
+        details.append(node("summary", "Profile evidence"));
+        const evidence = node("ul");
+        for (const item of match.evidence) evidence.append(node("li", item.text));
+        details.append(evidence);
+        line.append(details);
+      }
       list.append(line);
     }
-    if (!result.requirements.length) list.append(node("p", "No distinct requirements were extracted from the available text.", "muted"));
-    list.append(node("p", "Qualification scoring is a separate development milestone.", "muted small"));
+    if (!result.matches.length) list.append(node("p", "No distinct requirements were extracted from the available text.", "muted"));
   } catch (error) {
+    $("reviewFit").textContent = error.message;
     $("reviewRequirements").textContent = error.message;
   }
 }
@@ -466,19 +642,53 @@ async function markJob(job, target) {
 }
 
 async function runSearch() {
-  if (!state.preferences.greenhouse_boards.length) {
+  if (!state.search.sources.length) {
     showView("settings");
-    throw new Error("Add a public Greenhouse board name in search preferences first.");
+    $("boardConfiguration").open = true;
+    throw new Error("Add a public employer board in search preferences first.");
   }
-  $("searchNow").textContent = "Checking boards…";
+  $("searchNow").disabled = true;
   try {
-    const result = await request("/api/search/greenhouse", { method: "POST", data: {} });
-    sourceResults = result.sources;
-    await refresh();
-    notify("Board search completed. Review the source results above.");
-  } finally {
-    $("searchNow").textContent = "Search Greenhouse";
+    const result = await request("/api/search", { method: "POST" });
+    requestedSearch = result.accepted;
+    if (state.search.generation !== result.generation) await refresh();
+    else { state.search = result; renderSources(); }
+    if (!result.running && requestedSearch) { requestedSearch = false; notify("Board search finished. Review the source results."); }
+  } catch (error) { renderSources(); throw error; }
+}
+
+async function toggleMonitoring() {
+  if (!state.search.sources.length && !state.search.monitoring_enabled) {
+    showView("settings");
+    $("boardConfiguration").open = true;
+    throw new Error("Configure job boards before starting monitoring.");
   }
+  await request("/api/search/monitor", { method: "PUT", data: { enabled: !state.search.monitoring_enabled } });
+  await refresh();
+}
+
+async function pollSearch() {
+  try {
+    const status = await request("/api/search/status");
+    if (status.generation !== state.search.generation) await refresh();
+    else { state.search = status; renderSources(); }
+    if (requestedSearch && !status.running) {
+      requestedSearch = false;
+      notify("Board search finished. Review the source results.");
+    }
+  } catch (_) {
+    $("monitorState").textContent = "Search status is temporarily unavailable. Reconnecting…";
+  } finally {
+    setTimeout(pollSearch, state?.search?.running ? 3000 : 10000);
+  }
+}
+
+async function removeOldPostings() {
+  const days = Number($("cleanupAge").value);
+  if (!window.confirm(`Remove opportunities with known posting dates at least ${days} days old?`)) return;
+  const result = await request("/api/jobs/cleanup", { method: "POST", data: { days } });
+  await refresh();
+  notify(`${result.removed} old posting${result.removed === 1 ? "" : "s"} removed.`);
 }
 
 async function buildResume() {
@@ -536,10 +746,14 @@ async function nextWizard() {
 }
 
 async function refresh(forceForms = false) {
-  state = await request("/api/state");
+  const sequence = ++refreshSequence;
+  const next = await request("/api/state");
+  if (sequence !== refreshSequence) return;
+  const previous = state;
+  state = next;
   $("sidebarName").textContent = state.profile.name || "Your profile";
-  if (forceForms || !profileDirty) fillProfile(state.profile);
-  if (forceForms || !preferencesDirty) fillPreferences(state.preferences);
+  if (forceForms || (!profileDirty && previous?.revision !== state.revision)) fillProfile(state.profile);
+  if (forceForms || (!preferencesDirty && JSON.stringify(previous?.preferences) !== JSON.stringify(state.preferences))) fillPreferences(state.preferences);
   renderJobs();
   renderSources();
   renderDocuments();
@@ -560,7 +774,10 @@ function bindActions() {
   $("preferencesForm").addEventListener("input", () => { preferencesDirty = true; });
   $("profileForm").addEventListener("submit", (event) => {
     event.preventDefault();
-    clicked(event.submitter || event.currentTarget.querySelector('button[type="submit"]'), async () => { await saveProfile(); notify("Profile saved on this computer."); });
+    clicked(event.submitter || event.currentTarget.querySelector('button[type="submit"]'), async () => {
+      const warnings = await saveProfile();
+      notify(["Profile saved on this computer.", ...warnings].join(" "));
+    });
   });
   $("preferencesForm").addEventListener("submit", (event) => {
     event.preventDefault();
@@ -576,7 +793,20 @@ function bindActions() {
     await request("/api/onboarding", { method: "POST", data: { step: Math.max(0, state.onboarding_step - 1) } });
     await refresh();
   }));
-  $("searchNow").addEventListener("click", (event) => clicked(event.currentTarget, runSearch));
+  $("searchNow").addEventListener("click", () => { runSearch().catch((error) => notify(error.message, true)); });
+  $("monitorToggle").addEventListener("click", (event) => clicked(event.currentTarget, toggleMonitoring));
+  $("cancelSearch").addEventListener("click", (event) => clicked(event.currentTarget, async () => {
+    await request("/api/search/cancel", { method: "POST" });
+    notify("Search cancellation requested.");
+  }));
+  $("clearProblems").addEventListener("click", (event) => clicked(event.currentTarget, async () => {
+    const result = await request("/api/search/problems/resolve-all", { method: "POST" });
+    await refresh();
+    notify(`${result.resolved} source problem${result.resolved === 1 ? "" : "s"} cleared.`);
+  }));
+  $("cleanupJobs").addEventListener("click", (event) => clicked(event.currentTarget, removeOldPostings));
+  $("addCatalogBoards").addEventListener("click", (event) => clicked(event.currentTarget, addCatalogBoards));
+  $("addBoardUrl").addEventListener("click", (event) => clicked(event.currentTarget, addBoardUrl));
   $("toggleAdd").addEventListener("click", () => { $("manualJob").hidden = false; $("manualJob").elements.url.focus(); });
   $("cancelAdd").addEventListener("click", () => { $("manualJob").hidden = true; });
   $("manualJob").addEventListener("submit", (event) => {
@@ -591,6 +821,8 @@ function bindActions() {
     });
   });
   $("jobFilter").addEventListener("input", renderJobs);
+  $("fitFilter").addEventListener("change", renderJobs);
+  $("jobSort").addEventListener("change", renderJobs);
   $("closeReview").addEventListener("click", () => $("reviewDialog").close());
   $("resumeJob").addEventListener("change", renderResumeTarget);
   $("buildResume").addEventListener("click", (event) => clicked(event.currentTarget, buildResume));
@@ -625,6 +857,8 @@ async function start() {
       $("collapseSidebar").setAttribute("aria-label", "Expand sidebar");
       $("collapseSidebar").title = "Expand sidebar";
     }
+    setTimeout(pollSearch, 2000);
+    try { await loadCatalog(); } catch (error) { notify(error.message, true); }
     try { await loadHardware(); } catch (error) { notify(error.message, true); }
   } catch (error) {
     $("connectionMessage").textContent = error.message;

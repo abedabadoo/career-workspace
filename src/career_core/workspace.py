@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+from datetime import timedelta
+from functools import lru_cache
 import hashlib
 import json
 import os
@@ -12,12 +14,15 @@ import sys
 import tempfile
 from uuid import uuid4
 
-from .postings import JobPosting, utc_now
+from .fit import FitAssessment, assess_fit, priority_key
+from .document_versions import DocumentVersion
+from .identity import provider_identity
+from .postings import JobPosting, canonical_url, utc_now
 from .profile import ApplicantProfile, SearchPreferences
 
 
 EDITION = "career-workspace-public"
-SCHEMA = 1
+SCHEMA = 2
 MARKER = ".career-workspace.json"
 _MAX_BACKUP = 20 * 1024 * 1024
 
@@ -132,13 +137,35 @@ class Workspace:
                     created_at TEXT NOT NULL,
                     checks TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS job_links (
+                    canonical TEXT PRIMARY KEY,
+                    job_id TEXT NOT NULL REFERENCES jobs(id)
+                );
+                CREATE TABLE IF NOT EXISTS source_status (
+                    source_key TEXT PRIMARY KEY,
+                    payload TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS application_events (
+                    id INTEGER PRIMARY KEY,
+                    job_id TEXT NOT NULL REFERENCES jobs(id),
+                    state TEXT NOT NULL CHECK(state IN ('opportunity','applied','removed')),
+                    occurred_at TEXT NOT NULL
+                );
             """)
+            if version < 2:
+                # Legacy rows already have unique canonical URLs. Backfill
+                # exact identities without changing application/document IDs.
+                db.execute("INSERT OR IGNORE INTO job_links SELECT canonical,id FROM jobs")
+                db.execute("INSERT INTO application_events(job_id,state,occurred_at) SELECT id,state,applied_at "
+                           "FROM jobs WHERE state='applied' AND applied_at IS NOT NULL")
             db.execute("INSERT OR IGNORE INTO profile VALUES (1,0,?)",
                        (_json(ApplicantProfile().model_dump(mode="json")),))
             db.execute("INSERT OR IGNORE INTO settings VALUES ('preferences',?)",
                        (_json(SearchPreferences().model_dump(mode="json")),))
             db.execute("INSERT OR IGNORE INTO settings VALUES ('onboarding','0')")
             db.execute(f"PRAGMA user_version={SCHEMA}")
+        if version < SCHEMA:
+            _atomic_text(self.root / MARKER, _json({"edition": EDITION, "schema": SCHEMA}))
 
     def profile(self) -> tuple[ApplicantProfile, int]:
         with self.connection() as db:
@@ -192,31 +219,71 @@ class Workspace:
             raise WorkspaceError("This posting could not be found.")
         return self._record(row)
 
+    def posting(self, job_id: str) -> JobPosting:
+        return self._posting_record(self.job(job_id))
+
     @staticmethod
-    def _put_job(db, posting: JobPosting, preferred_id: str | None = None) -> tuple[str, bool]:
+    def _link_keys(posting: JobPosting) -> list[str]:
+        keys = []
+        for url in posting.source_urls:
+            other = provider_identity({"url": url})
+            if other and posting.provider_id and other != posting.provider_id:
+                raise WorkspaceError("The posting contains conflicting employer job links.")
+            keys.append(canonical_url(url))
+        return list(dict.fromkeys([posting.canonical, *keys]))
+
+    @classmethod
+    def _matching_jobs(cls, db, posting: JobPosting):
+        keys = cls._link_keys(posting)
+        slots = ",".join("?" for _ in keys)
         rows = db.execute(
-            "SELECT * FROM jobs WHERE canonical=? OR (provider_id IS NOT NULL AND provider_id=?)",
-            (posting.canonical, posting.provider_id),
+            f"SELECT * FROM jobs WHERE (provider_id IS NOT NULL AND provider_id=?) "
+            f"OR canonical IN ({slots}) OR id IN (SELECT job_id FROM job_links WHERE canonical IN ({slots}))",
+            (posting.provider_id, *keys, *keys),
         ).fetchall()
         if len(rows) > 1:
             raise WorkspaceError("Two existing records have conflicting posting identities.")
+        if rows and rows[0]["provider_id"] and posting.provider_id and rows[0]["provider_id"] != posting.provider_id:
+            raise WorkspaceError("Two distinct employer requisitions share a conflicting link.")
+        return rows
+
+    def find_job(self, posting: JobPosting) -> str | None:
+        with self.connection() as db:
+            rows = self._matching_jobs(db, posting)
+        return rows[0]["id"] if rows else None
+
+    @classmethod
+    def _put_job(cls, db, posting: JobPosting, preferred_id: str | None = None) -> tuple[str, bool]:
+        rows = cls._matching_jobs(db, posting)
         if rows:
             old = rows[0]
             previous = JobPosting.model_validate_json(old["payload"])
             # An incomplete later source cannot discard a verified description,
             # employer, original discovery time or an explicit posting date.
             changes = posting.model_dump()
-            changes["first_seen_at"] = previous.first_seen_at
-            changes["posted_at"] = posting.posted_at or previous.posted_at
+            changes["first_seen_at"] = min(previous.first_seen_at, posting.first_seen_at)
+            if (posting.posted_at is None or (previous.posted_at is not None and
+                    (previous.date_source == "first_published" or posting.date_source != "first_published" and previous.date_source == "provider_reported"))):
+                changes["posted_at"] = previous.posted_at
+                changes["date_source"] = previous.date_source
+            if posting.date_source == previous.date_source == "first_published" and previous.posted_at and posting.posted_at:
+                changes["posted_at"] = min(previous.posted_at, posting.posted_at)
             changes["updated_at"] = posting.updated_at or previous.updated_at
+            changes["date_checked_at"] = max((value for value in (posting.date_checked_at, previous.date_checked_at) if value), default=None)
             changes["description"] = posting.description or previous.description
+            changes["source_urls"] = list(dict.fromkeys([previous.url, *previous.source_urls, posting.url, *posting.source_urls]))[:20]
+            changes["location_countries"] = posting.location_countries or previous.location_countries
+            if posting.workplace_type == "unspecified":
+                changes["workplace_type"] = previous.workplace_type
             if previous.source != "manual" and posting.source == "manual":
                 changes["source"] = previous.source
                 changes["ats_board"] = previous.ats_board
                 changes["public_job_id"] = previous.public_job_id
                 changes["url"] = previous.url
                 changes["title"] = previous.title
-                changes["company"] = previous.company
+                if previous.company_name_verified or not posting.company_name_verified:
+                    changes["company"] = previous.company
+                    changes["company_name_verified"] = previous.company_name_verified
                 changes["location"] = previous.location or posting.location
             elif previous.company_name_verified and not posting.company_name_verified:
                 changes["company"] = previous.company
@@ -224,12 +291,15 @@ class Workspace:
             merged = JobPosting.model_validate(changes)
             db.execute("UPDATE jobs SET canonical=?,provider_id=?,payload=? WHERE id=?",
                        (merged.canonical, merged.provider_id, _json(merged.model_dump(mode="json")), old["id"]))
+            db.executemany("INSERT OR IGNORE INTO job_links VALUES (?,?)",
+                           ((key, old["id"]) for key in cls._link_keys(merged)))
             return old["id"], False
         job_id = preferred_id or uuid4().hex
         if db.execute("SELECT 1 FROM jobs WHERE id=?", (job_id,)).fetchone():
             job_id = uuid4().hex
         db.execute("INSERT INTO jobs VALUES (?,?,?,?,?,NULL)",
                    (job_id, posting.canonical, posting.provider_id, _json(posting.model_dump(mode="json")), "opportunity"))
+        db.executemany("INSERT INTO job_links VALUES (?,?)", ((key, job_id) for key in cls._link_keys(posting)))
         return job_id, True
 
     def put_job(self, posting: JobPosting) -> tuple[str, bool]:
@@ -241,16 +311,85 @@ class Workspace:
         if state not in {"opportunity", "applied", "removed"}:
             raise WorkspaceError("Invalid posting state.")
         with self.connection() as db, db:
-            changed = db.execute("UPDATE jobs SET state=?,applied_at=CASE WHEN ?='applied' "
-                                 "THEN COALESCE(applied_at,?) ELSE NULL END WHERE id=?",
-                                 (state, state, utc_now().isoformat(), job_id)).rowcount
-            if changed != 1:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT state FROM jobs WHERE id=?", (job_id,)).fetchone()
+            if row is None:
                 raise WorkspaceError("This posting could not be found.")
+            if row["state"] != state:
+                timestamp = utc_now().isoformat()
+                db.execute("UPDATE jobs SET state=?,applied_at=? WHERE id=?",
+                           (state, timestamp if state == "applied" else None, job_id))
+                db.execute("INSERT INTO application_events(job_id,state,occurred_at) VALUES (?,?,?)",
+                           (job_id, state, timestamp))
+
+    def remove_old_jobs(self, days: int = 7) -> int:
+        if not 1 <= days <= 365:
+            raise WorkspaceError("Choose a posting age between one and 365 days.")
+        now = utc_now()
+        cutoff = now - timedelta(days=days)
+        with self.connection() as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            expired = []
+            for row in db.execute("SELECT id,payload FROM jobs WHERE state='opportunity'"):
+                posting = JobPosting.model_validate_json(row["payload"])
+                if posting.posted_at and posting.posted_at <= cutoff and posting.date_source != "unknown":
+                    expired.append(row["id"])
+            db.executemany("UPDATE jobs SET state='removed' WHERE id=?", ((job_id,) for job_id in expired))
+            db.executemany("INSERT INTO application_events(job_id,state,occurred_at) VALUES (?,'removed',?)",
+                           ((job_id, now.isoformat()) for job_id in expired))
+        return len(expired)
+
+    def source_status(self) -> dict[str, dict]:
+        with self.connection() as db:
+            return {row["source_key"]: json.loads(row["payload"]) for row in db.execute("SELECT * FROM source_status")}
+
+    def save_source_status(self, key: str, payload: dict) -> None:
+        with self.connection() as db, db:
+            db.execute("INSERT INTO source_status VALUES (?,?) ON CONFLICT(source_key) DO UPDATE SET payload=excluded.payload",
+                       (key, _json(payload)))
+
+    def resolve_source_problems(self) -> int:
+        with self.connection() as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            changed = 0
+            for row in db.execute("SELECT * FROM source_status").fetchall():
+                payload = json.loads(row["payload"])
+                if payload.get("status") in {"blocked", "error", "partial", "unavailable"} and not payload.get("resolved"):
+                    payload["resolved"] = True
+                    db.execute("UPDATE source_status SET payload=? WHERE source_key=?", (_json(payload), row["source_key"]))
+                    changed += 1
+            return changed
+
+    @staticmethod
+    def _posting_record(record: dict) -> JobPosting:
+        return JobPosting.model_validate({key: value for key, value in record.items() if key not in {"id", "state", "applied_at", "fit"}})
+
+    @staticmethod
+    @lru_cache(maxsize=2048)
+    def _cached_fit(profile_json: str, preferences_json: str, posting_json: str, month: str) -> FitAssessment:
+        return assess_fit(ApplicantProfile.model_validate_json(profile_json), JobPosting.model_validate_json(posting_json),
+                          SearchPreferences.model_validate_json(preferences_json))
+
+    def assess_posting(self, posting: JobPosting, profile: ApplicantProfile, preferences: SearchPreferences) -> FitAssessment:
+        # First-seen and publication dates are excluded: recency has a
+        # separate ranking key and cannot change the qualification score.
+        payload = posting.model_dump_json(exclude={"posted_at", "updated_at", "first_seen_at", "source_urls", "date_source", "date_checked_at"})
+        fit_preferences = preferences.model_dump_json(include={"target_titles", "location", "country", "include_remote", "open_to_relocation"})
+        return self._cached_fit(profile.model_dump_json(), fit_preferences, payload, utc_now().strftime("%Y-%m"))
+
+    def fit_for(self, job_id: str) -> FitAssessment:
+        posting = self.posting(job_id)
+        profile, _ = self.profile()
+        return self.assess_posting(posting, profile, self.preferences())
 
     def documents(self) -> list[dict]:
         with self.connection() as db:
             rows = db.execute("SELECT * FROM documents ORDER BY created_at DESC").fetchall()
-        return [dict(row) | {"checks": json.loads(row["checks"])} for row in rows]
+        return [self._document_record(row) for row in rows]
+
+    @staticmethod
+    def _document_record(row) -> dict:
+        return DocumentVersion.model_validate(dict(row) | {"checks": json.loads(row["checks"])}).model_dump(mode="json")
 
     def document_path(self, document_id: str) -> Path:
         if not re.fullmatch(r"[0-9a-f]{32}", document_id):
@@ -282,15 +421,29 @@ class Workspace:
         with self.connection() as db, db:
             db.execute("INSERT INTO documents VALUES (?,?,?,?,?,?,?)",
                        (document_id, job_id, profile_revision, expected, checks["pdf_sha256"], timestamp, _json(checks)))
-        return {"id": document_id, "job_id": job_id, "profile_revision": profile_revision,
-                "sha256": checks["pdf_sha256"], "created_at": timestamp, "checks": checks}
+        return DocumentVersion(id=document_id, job_id=job_id, profile_revision=profile_revision,
+                               relative_path=expected, sha256=checks["pdf_sha256"], created_at=timestamp,
+                               checks=checks).model_dump(mode="json")
 
     def snapshot(self) -> dict:
-        profile, revision = self.profile()
+        with self.connection() as db:
+            db.execute("BEGIN")
+            row = db.execute("SELECT * FROM profile WHERE id=1").fetchone()
+            profile = ApplicantProfile.model_validate_json(row["payload"])
+            preferences = SearchPreferences.model_validate_json(db.execute("SELECT value FROM settings WHERE key='preferences'").fetchone()[0])
+            step = int(db.execute("SELECT value FROM settings WHERE key='onboarding'").fetchone()[0])
+            jobs = [self._record(item) for item in db.execute("SELECT * FROM jobs WHERE state!='removed' ORDER BY rowid DESC")]
+            documents = [self._document_record(item) for item in db.execute("SELECT * FROM documents ORDER BY created_at DESC")]
+            revision = row["revision"]
+        ranked = []
+        for record in jobs:
+            posting = self._posting_record(record)
+            fit = self.assess_posting(posting, profile, preferences)
+            record["fit"] = fit.model_dump(mode="json", exclude={"matches", "reasons"})
+            ranked.append((priority_key(posting, fit), record))
         return {"profile": profile.model_dump(mode="json"), "revision": revision,
-                "preferences": self.preferences().model_dump(mode="json"),
-                "onboarding_step": self.onboarding_step(), "jobs": self.jobs(),
-                "documents": self.documents()}
+                "preferences": preferences.model_dump(mode="json"), "onboarding_step": step,
+                "jobs": [record for _, record in sorted(ranked, key=lambda pair: pair[0])], "documents": documents}
 
     def backup(self) -> str:
         # Read in one transaction so concurrently applied jobs and profile
@@ -312,7 +465,7 @@ class Workspace:
         try:
             data = json.loads(value)
             payload = data["payload"]
-            if data["edition"] != EDITION or data["schema"] != SCHEMA:
+            if data["edition"] != EDITION or data["schema"] not in {1, SCHEMA}:
                 raise ValueError
             if data["sha256"] != hashlib.sha256(_json(payload).encode()).hexdigest():
                 raise ValueError
@@ -354,7 +507,11 @@ class Workspace:
             db.execute("UPDATE settings SET value=? WHERE key='onboarding'", (str(step),))
             for job_id, state, applied_at, posting in records:
                 restored_id, created = self._put_job(db, posting, job_id)
-                if created or state == "applied":
+                current = db.execute("SELECT state FROM jobs WHERE id=?", (restored_id,)).fetchone()["state"]
+                if created or state == "applied" or (state == "removed" and current == "opportunity"):
                     db.execute("UPDATE jobs SET state=?,applied_at=? WHERE id=?",
                                (state, applied_at if state == "applied" else None, restored_id))
+                    if state != "opportunity" and current != state:
+                        db.execute("INSERT INTO application_events(job_id,state,occurred_at) VALUES (?,?,?)",
+                                   (restored_id, state, applied_at or utc_now().isoformat()))
         return expected_revision + 1

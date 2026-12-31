@@ -86,20 +86,42 @@ class ApplicantProfile(LocalModel):
             return set(track.evidence_ids)
         return None
 
+    def duplicate_roles(self) -> list[list[str]]:
+        groups: dict[tuple[str, str, str], list[str]] = {}
+        for role in self.roles:
+            if not (role.company and role.title and role.dates):
+                continue
+            key = tuple(re.sub(r"[\s–—-]+", " ", value.casefold()).strip() for value in (role.company, role.title, role.dates))
+            groups.setdefault(key, []).append(role.id)
+        return [identifiers for identifiers in groups.values() if len(identifiers) > 1]
+
 
 class SearchPreferences(LocalModel):
     target_titles: list[str] = Field(default_factory=list, max_length=40)
     location: str = Field(default="", max_length=150)
     country: str = Field(default="US", max_length=20)
     include_remote: bool = True
+    open_to_relocation: bool = False
+    minimum_fit: int = Field(default=40, ge=0, le=100)
     greenhouse_boards: list[str] = Field(default_factory=list, max_length=20)
+    lever_boards: list[str] = Field(default_factory=list, max_length=20)
+    lever_eu_boards: list[str] = Field(default_factory=list, max_length=20)
+    ashby_boards: list[str] = Field(default_factory=list, max_length=20)
+    monitoring_enabled: bool = False
+    search_interval_minutes: int = Field(default=30, ge=10, le=1440)
 
-    @field_validator("greenhouse_boards")
+    @field_validator("greenhouse_boards", "lever_boards", "lever_eu_boards", "ashby_boards")
     @classmethod
     def valid_boards(cls, boards: list[str]) -> list[str]:
-        result = list(dict.fromkeys(board.strip().lower() for board in boards if board.strip()))
-        if any(not re.fullmatch(r"[a-z0-9_-]{1,100}", board) for board in result):
-            raise ValueError("Enter Greenhouse board names using letters, numbers, hyphens or underscores.")
+        result = []
+        seen = set()
+        for board in boards:
+            board = board.strip()
+            if board and board.casefold() not in seen:
+                result.append(board)
+                seen.add(board.casefold())
+        if any(not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", board) for board in result):
+            raise ValueError("Enter job board names using letters, numbers, hyphens or underscores.")
         return result
 
     @field_validator("target_titles")
@@ -112,18 +134,22 @@ class SearchPreferences(LocalModel):
 
 _EMAIL = re.compile(r"[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}")
 _PHONE = re.compile(r"(?<!\d)(?:\+?\d{1,3}[ .-])?\(?\d{3}\)?[ .-]\d{3}[ .-]\d{4}(?!\d)")
+_PROFESSIONAL_LINK = re.compile(r"(?:https?://)?(?:www\.)?(?:linkedin\.com/in|github\.com)/[\w./-]+", re.I)
+_MONTH = r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)"
+_DATE_VALUE = rf"(?:(?:{_MONTH})\.?\s+)?(?:19|20)\d{{2}}(?:[-/](?:0?[1-9]|1[0-2])(?!\d))?"
 _DATE = re.compile(
-    r"\b(?:(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|"
-    r"Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+)?"
-    r"(?:19|20)\d{2}\s*(?:[-–—]|to)\s*(?:(?:[A-Za-z]{3,9})\s+)?"
-    r"(?:(?:19|20)\d{2}|present|current|now)\b", re.I,
+    rf"\b{_DATE_VALUE}\s*(?:[-–—]|to)\s*(?:{_DATE_VALUE}|present|current|now)\b", re.I,
 )
 _BULLET = re.compile(r"^\s*[•●▪◦*\-]\s*")
+_ACTION_LINE = re.compile(r"^(?:managed|maintained|built|created|developed|designed|implemented|supported|handled|performed|led|analy[sz]ed|reviewed|assisted|coordinated|provided|trained|processed|documented|delivered|improved|operated|investigated|monitored|administered|configured|resolved|worked)\b", re.I)
+_DEGREE_LINE = re.compile(r"\b(?:bachelor|master|associate degree|doctorate|Ph\.?D|B\.?S\.?|B\.?A\.?|M\.?S\.?|M\.?A\.?|MBA|diploma)\b", re.I)
 _SECTIONS = {
     "professional experience": "experience", "work experience": "experience",
     "employment history": "experience", "experience": "experience",
     "education": "education", "skills": "skills", "technical skills": "skills",
-    "skills and certifications": "skills", "skills & certifications": "skills",
+    "skills and certifications": "combined", "skills & certifications": "combined",
+    "skills, certifications & interests": "combined", "skills, certifications and interests": "combined",
+    "skills & interests": "combined", "skills and interests": "combined",
     "certifications": "certifications", "interests": "interests",
     "professional summary": "summary", "summary": "summary",
 }
@@ -137,6 +163,17 @@ def suggest_profile(text: str) -> tuple[ApplicantProfile, list[str]]:
     name = lines[0] if 2 <= len(lines[0].split()) <= 6 and len(lines[0]) <= 100 and not _EMAIL.search(lines[0]) else ""
     email = _EMAIL.search(text)
     phone = _PHONE.search(text)
+    professional_link = _PROFESSIONAL_LINK.search("\n".join(lines[:12]))
+    location = ""
+    for line in lines[:8]:
+        if not (_EMAIL.search(line) or _PHONE.search(line) or _PROFESSIONAL_LINK.search(line)):
+            continue
+        for piece in re.split(r"\s*[|·]\s*", line):
+            if re.fullmatch(r"[A-Za-z][A-Za-z .'-]{1,60},\s*[A-Za-z][A-Za-z .'-]{1,50}(?:,\s*[A-Za-z][A-Za-z .'-]{1,40})?", piece.strip()):
+                location = piece.strip()[:150]
+                break
+        if location:
+            break
     sections: dict[str, list[str]] = {}
     active = ""
     for line in lines:
@@ -145,6 +182,14 @@ def suggest_profile(text: str) -> tuple[ApplicantProfile, list[str]]:
             active = _SECTIONS[heading]
             sections.setdefault(active, [])
         elif active:
+            if active in {"combined", "skills", "certifications", "interests"}:
+                labeled = re.match(r"^(skills|certifications?|interests?)\s*:\s*(.*)$", line, re.I)
+                if labeled:
+                    active = "certifications" if labeled[1].lower().startswith("certification") else "interests" if labeled[1].lower().startswith("interest") else "skills"
+                    line = labeled[2]
+                    sections.setdefault(active, [])
+                    if not line:
+                        continue
             sections[active].append(line)
 
     def terms(section: str, prefix: str) -> list[str]:
@@ -154,33 +199,73 @@ def suggest_profile(text: str) -> tuple[ApplicantProfile, list[str]]:
             values.extend(x.strip() for x in re.split(r"[,;•]", line) if 0 < len(x.strip()) <= 450)
         return values
 
-    roles = []
+    roles: list[ExperienceRole] = []
     rows = sections.get("experience", [])
+    headers = []
     for index, line in enumerate(rows):
         date = _DATE.search(line)
-        if not date or index + 1 >= len(rows):
+        if not date or _BULLET.match(line):
             continue
         company = line[:date.start()].strip(" -–|")
-        title = rows[index + 1]
-        if not company or _BULLET.match(title) or _DATE.search(title):
+        if company and index + 1 < len(rows):
+            title = rows[index + 1]
+            first, content_start = index, index + 2
+        elif not company and index >= 2:
+            company, title = rows[index - 2], rows[index - 1]
+            first, content_start = index - 2, index + 1
+        else:
             continue
+        if not company or not title or _BULLET.match(company) or _BULLET.match(title) or _DATE.search(title):
+            continue
+        headers.append((first, content_start, company, title, date.group()))
+    for index, (start, content_start, company, title, dates) in enumerate(headers):
         bullets = []
-        for item in rows[index + 2:]:
-            if _DATE.search(item) and not _BULLET.match(item):
-                break
+        role_location = ""
+        title_parts = re.split(r"\s{2,}|\s+\|\s+", title.strip())
+        if len(title_parts) > 1 and re.search(r",\s*[A-Za-z]", title_parts[-1]):
+            role_location = title_parts[-1]
+            title = " ".join(title_parts[:-1])
+        limit = headers[index + 1][0] if index + 1 < len(headers) else len(rows)
+        for item in rows[content_start:limit]:
             if _BULLET.match(item):
                 bullets.append(EvidenceBullet(text=_BULLET.sub("", item)[:2000]))
+            elif _ACTION_LINE.match(item) and len(item.split()) >= 4 and (not bullets or bullets[-1].text.endswith((".", "!"))):
+                bullets.append(EvidenceBullet(text=item[:2000]))
             elif bullets and len(bullets[-1].text) + len(item) + 1 <= 2000:
                 bullets[-1].text += " " + item
         if bullets:
             roles.append(ExperienceRole(company=company[:200], title=title[:200],
-                                         dates=date.group()[:100], bullets=bullets[:30]))
+                                         dates=dates[:100], location=role_location[:150], bullets=bullets[:30]))
+
+    education = []
+    education_rows = sections.get("education", [])
+    for index, line in enumerate(education_rows[:-1]):
+        if _DEGREE_LINE.search(line):
+            continue
+        following = education_rows[index + 1]
+        if not _DEGREE_LINE.search(following):
+            continue
+        dates = _DATE.search(line) or _DATE.search(following)
+        institution = _DATE.sub("", line).strip(" -–|")
+        degree = _DATE.sub("", following).strip(" -–|")
+        if institution and degree:
+            education.append(EducationEntry(institution=institution[:200], degree=degree[:200], dates=dates.group()[:100] if dates else ""))
+
+    warnings = ["Review extracted details against the original document before saving."]
+    provisional = ApplicantProfile(roles=roles[:12])
+    duplicate_groups = provisional.duplicate_roles()
+    if duplicate_groups:
+        warnings.append("Some extracted entries have the same company, title and dates. Review and remove any duplicate roles before saving.")
+    if sections.get("combined"):
+        warnings.append("The combined skills section includes unlabeled text. Review the extracted source to place any missing skills, certifications or interests.")
+    if education_rows and not education:
+        warnings.append("Education details need manual review in the extracted source.")
     result = ApplicantProfile(name=name, email=email.group() if email else "",
-                              phone=phone.group() if phone else "", roles=roles[:12],
-                              skills=terms("skills", "Skills")[:120],
+                              phone=phone.group() if phone else "", location=location,
+                              linkedin=professional_link.group() if professional_link else "", roles=roles[:12], education=education[:10],
+                              skills=(terms("skills", "Skills") + terms("combined", "Skills"))[:120],
                               certifications=terms("certifications", "Certifications")[:40],
                               interests=terms("interests", "Interests")[:30])
-    warnings = ["Review extracted details against the original document before saving."]
     if sections.get("experience") and not result.roles:
         warnings.append("Employment entries need manual review. The extracted text is available below.")
     return result, warnings

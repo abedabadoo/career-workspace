@@ -4,6 +4,7 @@ import pdfplumber
 import pytest
 
 from career_core.profile import ApplicantProfile, EvidenceBullet, ExperienceRole
+from career_core.postings import JobPosting
 from career_core.workspace import Workspace
 from career_workspace.documents import DocumentError, build_verified_resume
 from resume_engine.importing import inspect_document
@@ -69,3 +70,27 @@ def test_docx_text_intake(tmp_path):
     assert result["format"] == "docx"
     assert "Reviewed inventory reports." in result["text"]
     assert "Riley Morgan" in result["text"]
+
+
+def test_job_targeted_pdf_prioritizes_relevant_source_and_keeps_interests(tmp_path):
+    ws = Workspace(tmp_path / "public")
+    filler = [EvidenceBullet(id=f"other-{index}", text=f"Recorded equipment inventory changes for department {index} and reviewed the associated purchasing reports with the office team.") for index in range(28)]
+    profile = ApplicantProfile(name="Riley Morgan",
+        roles=[ExperienceRole(company="Example Organization", title="IT Support Specialist", dates="2022 – 2025",
+                              bullets=[*filler, EvidenceBullet(id="access", text="Administered IAM access reviews and single sign-on for internal applications.")])],
+        skills=["Inventory", "Spreadsheets", "IAM", "SSO", "Access reviews"], interests=["Drawing", "Cycling"])
+    ws.save_profile(profile, expected_revision=0)
+    job_id, _ = ws.put_job(JobPosting(url="https://example.org/jobs/identity", company="Fictional", title="Identity Analyst",
+                                     description="Required qualifications:\nIAM, SSO and access reviews.\nMaintain access administration records."))
+    version = build_verified_resume(ws, expected_revision=1, job_id=job_id)
+    selection = version["checks"]["selection"]
+    assert selection["selected_evidence_ids"][0] == "access"
+    assert selection["omitted_evidence_ids"] and len(selection["selected_evidence_ids"]) > 5
+    assert selection["selected_skills"][0] in {"IAM", "SSO", "Access reviews"}
+    assert version["checks"]["fill_ratio"] > 0.85
+    with pdfplumber.open(ws.document_path(version["id"])) as document:
+        text = document.pages[0].extract_text()
+        assert "Drawing, Cycling" in text
+        assert "Administered IAM access reviews" in text
+        assert (document.pages[0].width, document.pages[0].height) == (612, 792)
+    assert ws.documents()[0]["kind"] == "resume"

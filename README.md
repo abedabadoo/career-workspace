@@ -4,9 +4,11 @@ Career Workspace is the working name of an independent, local-first open-source 
 
 ## Development status
 
-The first milestone includes an isolated local workspace, resumable onboarding, reviewed profile import, local application tracking, a direct Greenhouse board search, hardware inspection, and verified one-page PDF creation. The application starts with an empty profile.
+Development build 0.0.2 includes an isolated local workspace, resumable onboarding, reviewed profile import, local application tracking, job qualification assessment and a verified, job-targeted PDF workflow. The application starts with an empty profile.
 
-Direct board searches currently list all the available openings. Qualification filtering and scoring, the full writing-mode editor, managed model downloads, background monitoring, mail integrations, private-folder synchronization, and native release packaging are planned work. No model, account, or cloud service is required for this development build.
+Configure employer boards in Settings, or choose from the technology starter catalog. Start a single search or enable background monitoring. Greenhouse, Lever (including Europe), and Ashby are supported through their published job feeds. The app records source outcomes, applies local job preferences, and preserves posting dates when they can be established. Each reviewed posting shows qualifications, supporting profile evidence and gaps. Posting recency affects opportunity order independently of qualification fit.
+
+The verified PDF workflow selects and prioritizes confirmed source statements for a role within the fixed one-page layout. The full resume editor, additional writing modes, cover letters, managed models, mail integrations, portable document archives, private-folder synchronization and native release packages are planned work. The development build requires no model or account.
 
 ## Run locally
 
@@ -30,7 +32,7 @@ The first launch creates an independent application-data directory. Use the data
 
 ## Privacy
 
-Applicant information is stored on the user's device. The application communicates with the public Greenhouse endpoint only through an explicitly started board search. It has no analytics, account system, remote control or automatic submission. A prototype backup contains the profile, preferences and application records. Store exports securely.
+Applicant information is stored on the user's device. Search requests read only explicitly selected public employer boards, with monitoring controlled in the workspace. Qualification analysis takes place locally. The application has no analytics, account system, remote control or automatic submission. The record backup contains profile, preferences and application records. Store these exports and saved PDFs securely.
 
 ## Development checks
 

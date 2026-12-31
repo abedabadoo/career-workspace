@@ -8,6 +8,8 @@ os.environ["OTEL_SDK_DISABLED"] = "true"
 os.environ["FASTAPI_OTEL_AUTO_CONFIGURE"] = "false"
 
 from pathlib import Path
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 import secrets
 import subprocess
 import sys
@@ -15,14 +17,14 @@ import threading
 import webbrowser
 from urllib.parse import urlsplit
 
-import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import Field
 
-from career_core.discovery import GreenhouseProvider
+from career_core.catalog import starter_boards
+from career_core.discovery import SourceSpec
 from career_core.postings import JobPosting, requirements
 from career_core.profile import ApplicantProfile, LocalModel, SearchPreferences, suggest_profile
 from career_core.workspace import RevisionConflict, Workspace, WorkspaceError
@@ -30,6 +32,7 @@ from resume_engine.importing import MAX_BYTES, inspect_document
 from . import EDITION, VERSION
 from .documents import DocumentError, build_verified_resume
 from .hardware import inspect_hardware
+from .monitor import DiscoveryMonitor
 
 
 class SessionRequest(LocalModel):
@@ -55,6 +58,7 @@ class ManualJob(LocalModel):
     title: str = Field(max_length=250)
     location: str = Field(default="", max_length=300)
     description: str = Field(default="", max_length=40000)
+    posted_at: str | None = Field(default=None, max_length=30)
 
 
 class StateUpdate(LocalModel):
@@ -68,6 +72,14 @@ class ResumeRequest(LocalModel):
 
 class SearchRequest(LocalModel):
     boards: list[str] | None = Field(default=None, max_length=5)
+
+
+class MonitorRequest(LocalModel):
+    enabled: bool
+
+
+class CleanupRequest(LocalModel):
+    days: int = Field(default=7, ge=1, le=365)
 
 
 class BackupInput(LocalModel):
@@ -84,8 +96,19 @@ def create_app(workspace: Workspace, origin: str, *, launch_token: str) -> FastA
         raise ValueError("The local application must use its own loopback origin.")
     if not launch_token:
         raise ValueError("A local launch token is required.")
+    monitor = DiscoveryMonitor(workspace)
+
+    @asynccontextmanager
+    async def lifespan(_app):
+        monitor.start()
+        try:
+            yield
+        finally:
+            monitor.close()
+
     app = FastAPI(
         title="Career Workspace", version=VERSION, docs_url=None, redoc_url=None, openapi_url=None,
+        lifespan=lifespan,
         telemetry={"tracing": False, "metrics": False, "logs": False,
                    "operation_spans": False, "auto_configure": False},
     )
@@ -93,7 +116,6 @@ def create_app(workspace: Workspace, origin: str, *, launch_token: str) -> FastA
     session_cookie = f"career_workspace_{parsed.port}"
     opened = False
     session_lock = threading.Lock()
-    search_lock = threading.Lock()
     document_lock = threading.Lock()
     web_root = Path(__file__).with_name("web")
 
@@ -166,12 +188,13 @@ def create_app(workspace: Workspace, origin: str, *, launch_token: str) -> FastA
 
     @app.get("/api/state", dependencies=protected)
     def state():
-        return workspace.snapshot()
+        return workspace.snapshot() | {"search": monitor.snapshot()}
 
     @app.put("/api/profile", dependencies=protected)
     def update_profile(body: ProfileUpdate):
         revision = workspace.save_profile(body.profile, expected_revision=body.expected_revision)
-        return {"revision": revision}
+        warnings = ["Some experience entries share the same company, title and dates. Review possible duplicate roles."] if body.profile.duplicate_roles() else []
+        return {"revision": revision, "warnings": warnings}
 
     @app.post("/api/profile/suggest", dependencies=protected)
     def suggest(body: ProfileText):
@@ -196,6 +219,7 @@ def create_app(workspace: Workspace, origin: str, *, launch_token: str) -> FastA
     @app.put("/api/preferences", dependencies=protected)
     def preferences(body: SearchPreferences):
         workspace.save_preferences(body)
+        monitor.preferences_changed()
         return {"ok": True}
 
     @app.post("/api/onboarding", dependencies=protected)
@@ -210,9 +234,14 @@ def create_app(workspace: Workspace, origin: str, *, launch_token: str) -> FastA
     @app.post("/api/jobs", dependencies=protected)
     def manual_job(body: ManualJob):
         try:
-            posting = JobPosting(**body.model_dump())
+            fields = body.model_dump()
+            if body.posted_at:
+                fields["posted_at"] = datetime.strptime(body.posted_at, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+            else:
+                fields["posted_at"] = None
+            posting = JobPosting(**fields)
         except ValueError as exc:
-            raise HTTPException(status_code=422, detail="Enter a public job URL, company and role title.") from exc
+            raise HTTPException(status_code=422, detail="Enter a public job URL, company, role title and valid posting date if known.") from exc
         job_id, created = workspace.put_job(posting)
         return {"id": job_id, "created": created}
 
@@ -220,6 +249,10 @@ def create_app(workspace: Workspace, origin: str, *, launch_token: str) -> FastA
     def job_requirements(job_id: str):
         job = workspace.job(job_id)
         return {"requirements": requirements(job["description"])}
+
+    @app.get("/api/jobs/{job_id}/fit", dependencies=protected)
+    def job_fit(job_id: str):
+        return workspace.fit_for(job_id)
 
     @app.post("/api/jobs/{job_id}/state", dependencies=protected)
     def change_job(job_id: str, body: StateUpdate):
@@ -233,8 +266,43 @@ def create_app(workspace: Workspace, origin: str, *, launch_token: str) -> FastA
             raise WorkspaceError("The default browser could not be opened. Use the posting link in the role review.")
         return {"ok": True}
 
+    @app.post("/api/jobs/cleanup", dependencies=protected)
+    def cleanup_jobs(body: CleanupRequest):
+        return {"removed": workspace.remove_old_jobs(body.days)}
+
+    @app.get("/api/search/catalog", dependencies=protected)
+    def board_catalog():
+        return {"boards": starter_boards()}
+
+    @app.get("/api/search/status", dependencies=protected)
+    def search_status():
+        return monitor.snapshot()
+
+    @app.post("/api/search", dependencies=protected)
+    def start_search():
+        accepted = monitor.request_search()
+        return {"accepted": accepted, **monitor.snapshot()}
+
+    @app.post("/api/search/cancel", dependencies=protected)
+    def cancel_search():
+        monitor.cancel()
+        return {"ok": True}
+
+    @app.put("/api/search/monitor", dependencies=protected)
+    def configure_monitor(body: MonitorRequest):
+        current = workspace.preferences()
+        if body.enabled and not (current.greenhouse_boards or current.lever_boards or current.lever_eu_boards or current.ashby_boards):
+            raise WorkspaceError("Add a public job board in Settings before starting monitoring.")
+        workspace.save_preferences(current.model_copy(update={"monitoring_enabled": body.enabled}))
+        monitor.preferences_changed()
+        return monitor.snapshot()
+
+    @app.post("/api/search/problems/resolve-all", dependencies=protected)
+    def resolve_problems():
+        return {"resolved": workspace.resolve_source_problems()}
+
     @app.post("/api/search/greenhouse", dependencies=protected)
-    def search(body: SearchRequest):
+    def search_greenhouse(body: SearchRequest):
         boards = body.boards if body.boards is not None else workspace.preferences().greenhouse_boards[:5]
         try:
             boards = SearchPreferences(greenhouse_boards=boards).greenhouse_boards
@@ -242,22 +310,7 @@ def create_app(workspace: Workspace, origin: str, *, launch_token: str) -> FastA
             raise HTTPException(status_code=422, detail="Enter valid Greenhouse board names.") from exc
         if not boards:
             raise WorkspaceError("Add at least one public Greenhouse board name in Settings.")
-        if not search_lock.acquire(blocking=False):
-            raise RevisionConflict("A board search is already running.")
-        results = []
-        try:
-            with httpx.Client(timeout=12, follow_redirects=False, trust_env=False,
-                              headers={"User-Agent": "CareerWorkspace/0.0.1", "Accept": "application/json"}) as client:
-                provider = GreenhouseProvider(client)
-                for board in boards[:5]:
-                    result = provider.search(board)
-                    created = sum(workspace.put_job(job)[1] for job in result.jobs)
-                    results.append({"board": result.board, "status": result.status, "message": result.message,
-                                    "checked": result.checked, "new": created, "already_saved": len(result.jobs) - created,
-                                    "invalid": result.invalid})
-        finally:
-            search_lock.release()
-        return {"sources": results}
+        return {"sources": monitor.run_once([SourceSpec("greenhouse", board) for board in boards[:5]])}
 
     @app.post("/api/resumes", dependencies=protected)
     def create_resume(body: ResumeRequest):
@@ -297,7 +350,9 @@ def create_app(workspace: Workspace, origin: str, *, launch_token: str) -> FastA
 
     @app.post("/api/backup/restore", dependencies=protected)
     def restore_backup(body: BackupRestore):
-        return {"revision": workspace.restore_backup(body.backup, expected_revision=body.expected_revision)}
+        revision = workspace.restore_backup(body.backup, expected_revision=body.expected_revision)
+        monitor.preferences_changed()
+        return {"revision": revision}
 
     @app.get("/api/updates", dependencies=protected)
     def updates():
