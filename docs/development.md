@@ -6,7 +6,7 @@ The product starts on loopback with its own workspace marker, process lock and r
 
 Working functions in 0.0.7 include:
 
-- Manual profile review and PDF/DOCX/paste text inspection, including separate skills, certifications, education and interests.
+- Manual profile review and PDF/DOCX/paste text or explicit profile JSON inspection, including legacy JobPilot and ResumeForge exports, separate skills, certifications, education and interests.
 - Versioned local application records, exact posting identity, alternate links, removal tombstones and posting-age cleanup.
 - Configured Greenhouse, Lever and Ashby boards, opt-in background monitoring, bounded requests, retry delays and grouped source outcomes. See the [Greenhouse Job Board API](https://docs.greenhouse.io/job-board.html), [Lever Postings API](https://github.com/lever/postings-api) and [Ashby public job posting API](https://developers.ashbyhq.com/docs/public-job-posting-api).
 - Local qualification scoring with source excerpts, education and experience pathways, occupational and work-country checks, and a separate recency-based recommendation order.

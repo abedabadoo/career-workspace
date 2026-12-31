@@ -40,6 +40,12 @@ def test_local_session_and_end_to_end_core(tmp_path, monkeypatch):
         saved = client.put("/api/profile", headers={"Origin": ORIGIN},
                            json={"expected_revision": 0, "profile": {"name": "Jordan Morgan", "skills": ["SQL"]}})
         assert saved.status_code == 200
+        exported = client.get("/api/profile/export")
+        assert exported.is_success and exported.json()["name"] == "Jordan Morgan"
+        inspected = client.post("/api/profile/inspect?filename=profile.json", headers={"Origin": ORIGIN},
+                                content=exported.content)
+        assert inspected.is_success and inspected.json()["profile"]["skills"] == ["SQL"]
+        assert client.get("/api/state").json()["revision"] == 1
         job = client.post("/api/jobs", headers={"Origin": ORIGIN},
                           json={"url": "https://example.org/jobs/1", "company": "Fictional", "title": "Analyst"})
         assert job.status_code == 200

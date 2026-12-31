@@ -25,12 +25,13 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import Field
+from pydantic import Field, ValidationError
 
 from career_core.catalog import starter_boards
 from career_core.discovery import SourceSpec
 from career_core.postings import JobPosting, requirements
 from career_core.profile import ApplicantProfile, LocalModel, SearchPreferences, suggest_profile
+from career_core.profile_transfer import inspect_profile_json
 from career_core.workspace import RevisionConflict, Workspace, WorkspaceError, SCHEMA
 from resume_engine.editor_models import DraftEdits, DraftRequest, ResumeSettings
 from resume_engine.importing import MAX_BYTES, inspect_document
@@ -322,15 +323,26 @@ def create_app(workspace: Workspace, origin: str, *, launch_token: str) -> FastA
         profile, warnings = suggest_profile(body.text)
         return {"profile": profile, "warnings": warnings}
 
+    @app.get("/api/profile/export", dependencies=protected)
+    def export_profile():
+        profile, _ = workspace.profile()
+        return Response(profile.model_dump_json(indent=2), media_type="application/json",
+                        headers={"Content-Disposition": "attachment; filename=CareerWorkspace-profile.json"})
+
     @app.post("/api/profile/inspect", dependencies=protected)
     async def inspect(request: Request, filename: str):
         data = bytearray()
         async for chunk in request.stream():
             if len(data) + len(chunk) > MAX_BYTES:
-                raise HTTPException(status_code=413, detail="Choose a PDF or DOCX under 10 MB.")
+                raise HTTPException(status_code=413, detail="Choose a PDF, DOCX or profile JSON under 10 MB.")
             data.extend(chunk)
         try:
+            if Path(filename).suffix.lower() == ".json":
+                return inspect_profile_json(bytes(data))
             result = inspect_document(filename, bytes(data))
+        except ValidationError as exc:
+            fields = [".".join(map(str, item["loc"])) or "profile" for item in exc.errors()[:4]]
+            raise HTTPException(status_code=422, detail="The profile contains unsupported or invalid fields (" + ", ".join(fields) + ").") from exc
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         profile, warnings = suggest_profile(result["text"])

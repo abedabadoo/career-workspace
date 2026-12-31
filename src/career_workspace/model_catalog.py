@@ -84,7 +84,7 @@ def resource_option(model: dict, runtime: dict, backend: str, snapshot: dict, *,
         now = ram <= available_ram and vram <= gpu_available
         spare = min(available_ram - ram, gpu_available - vram)
     else:
-        ram = working
+        ram = max(working, round(weight * 1.3 + 1.2, 2))
         if model["parameters_b"] >= 8:
             # The 8B CPU holdout reached roughly 9.9 GiB resident memory; reserve
             # for the observed loading/runtime overhead on CPU and unified memory.

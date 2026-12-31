@@ -318,12 +318,20 @@ function useSuggestion(suggestion) {
 
 async function inspectFile() {
   const file = $("importFile").files[0];
-  if (!file) throw new Error("Choose a PDF or DOCX file first.");
+  if (!file) throw new Error("Choose a PDF, DOCX or profile JSON file first.");
   const result = await request("/api/profile/inspect?filename=" + encodeURIComponent(file.name), { method: "POST", raw: file });
   $("extractedDetails").hidden = false;
   $("extractedDetails").open = true;
   $("extractedText").value = result.text;
-  useSuggestion(result.profile);
+  if (result.format === "profile-json") {
+    const current = collectProfile();
+    const populated = Object.values(current).some((value) => Array.isArray(value) ? value.length > 0 : Boolean(value));
+    if (populated && !window.confirm("Load this profile into the editor? Your saved profile changes only when you choose Save.")) return;
+    fillProfile(result.profile);
+    profileDirty = true;
+  } else {
+    useSuggestion(result.profile);
+  }
   $("importStatus").textContent = result.warnings.join(" ");
   notify("Extracted locally. Review the suggested fields and save when ready.");
 }

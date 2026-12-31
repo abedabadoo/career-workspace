@@ -32,6 +32,8 @@ def test_recommendation_hardware_tiers_and_catalog_pins():
     selected = next(item for item in intel["models"] if item["recommended"])
     assert selected["parameters_b"] <= 4 and selected["options"][0]["backend"] == "cpu"
     assert selected["options"][0]["runtime_id"].startswith("b12189")
+    balanced = next(item for item in intel["models"] if item["id"] == "qwen35-4b-q4")
+    assert balanced["options"][0]["ram_gib"] >= 4.76
     larger = next(item for item in intel["models"] if item["id"] == "ministral3-8b-q4")
     assert larger["options"][0]["ram_gib"] >= 9.8 and not larger["options"][0]["available_now"]
     light = recommend_models(snapshot("Darwin", total=8, available=5, cores=2, gpu=0))

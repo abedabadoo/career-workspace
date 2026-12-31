@@ -1,4 +1,30 @@
 from career_core.profile import suggest_profile
+from career_core.profile_transfer import inspect_profile_json
+import json
+
+
+def test_legacy_jobpilot_and_resumeforge_json_are_inspected_locally():
+    jobpilot = {"first_name": "Jordan", "last_name": "Morgan", "email": "jordan@example.invalid",
+        "availability": "Weekends", "experience": [{"company": "Example Employer", "title": "Analyst",
+        "start": "2022", "end": "2025", "facts": [{"id": "fact-1", "text": "Reviewed SQL reporting records."}]}],
+        "skills": ["SQL"], "certifications": ["Example Certificate"], "interests": ["Ceramics"]}
+    result = inspect_profile_json(json.dumps(jobpilot).encode())
+    profile = result["profile"]
+    assert profile.name == "Jordan Morgan" and profile.availability == "Weekends"
+    assert profile.roles[0].dates == "2022 - 2025" and profile.roles[0].bullets[0].id == "fact-1"
+    assert profile.interests == ["Ceramics"]
+    forge = {"name": "Jordan Morgan", "contact": "jordan@example.invalid | Columbus, OH",
+        "roles": [{"id": "r1", "company": "Example Employer", "title": "Analyst", "dates": "2022 - 2025",
+        "bullets": [{"id": "b1", "text": "Reviewed SQL reporting records."}]}],
+        "facts": [{"id": "b2", "role_id": "r1", "text": "Reviewed sample records.", "confirmed": False},
+                  {"id": "b3", "role_id": None, "text": "A fact needing role assignment."}],
+        "certifications": "Example Certificate", "interests": "Ceramics, Cycling"}
+    result = inspect_profile_json(json.dumps(forge).encode())
+    profile = result["profile"]
+    assert profile.location == "Columbus, OH" and profile.email == "jordan@example.invalid"
+    assert profile.roles[0].bullets[1].confirmed is False
+    assert profile.interests == ["Ceramics", "Cycling"]
+    assert "A fact needing role assignment." in result["text"] and "unassigned" in " ".join(result["warnings"])
 
 
 def test_reviewable_resume_import_keeps_education_interests_and_separate_skill_categories():
