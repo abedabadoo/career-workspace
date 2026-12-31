@@ -199,13 +199,16 @@ class MailService:
                         encoded = message.json().get("raw", "")
                         links.extend(parse_eml(base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4))))
             else:
-                response = client.get("https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages", params={
-                    "$top": 50, "$select": "subject,body,receivedDateTime", "$orderby": "receivedDateTime desc"})
+                base = "https://graph.microsoft.com/v1.0/me"
+                response = client.get(base + "/mailFolders/inbox/messages", params={
+                    "$top": 75, "$select": "id,subject,receivedDateTime", "$orderby": "receivedDateTime desc"})
                 if response.status_code != 200:
                     raise WorkspaceError("Outlook could not read the selected inbox.")
                 for item in response.json().get("value", []):
                     if re.search(r"job alert|jobs for you|new jobs|job matches|job recommendation", item.get("subject", ""), re.I):
-                        links.extend(email_links(item.get("body", {}).get("content", "")))
+                        message = client.get(base + "/messages/" + item["id"], params={"$select": "body"})
+                        if message.status_code == 200:
+                            links.extend(email_links(message.json().get("body", {}).get("content", "")))
         return self.ingest(links)
 
     def ingest(self, links):

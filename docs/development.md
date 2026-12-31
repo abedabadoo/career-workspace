@@ -4,7 +4,7 @@ This independent public workspace is the first implementation stage of a combine
 
 The product starts on loopback with its own workspace marker, process lock and random browser session. A directory already belonging to an unrelated application is rejected. The profile is always local and starts empty.
 
-Working functions in 0.0.4 include:
+Working functions in 0.0.5 include:
 
 - Manual profile review and PDF/DOCX/paste text inspection, including separate skills, certifications, education and interests.
 - Versioned local application records, exact posting identity, alternate links, removal tombstones and posting-age cleanup.
@@ -33,6 +33,19 @@ Sources: [llama.cpp server](https://github.com/ggml-org/llama.cpp/blob/master/to
 The included synthetic evaluation covers 200 profile/posting comparisons across six technology career families and four office/service/retail families. In this exercise all ten highest-ranked results were the intentionally constructed same-family matches, and none of the explicit ten-year experience blockers reached 80%. This is preliminary regression evidence; broader independently labeled cases and real sector research remain necessary.
 
 A December 2026 initial public-feed observation compared the adapters against independent direct API responses for 52 employer boards. Of these, 34 completed successfully and all 7,713 identities in their comparison responses were recovered. Unavailable, empty and incomplete boards were reported separately. This observation covers the successful responses on that date and does not establish continuous discovery coverage or the two planned seven-day observation periods.
+
+The repository's daily public source observation workflow records those comparisons as CI artifacts. It uses only public employer-board responses and is independent of installed applications and applicant data.
+
+An initial Windows x64 Vulkan comparison used the same two synthetic calibration tasks for one technical statement and one transferable service statement. The model artifact revisions are pinned in the catalog.
+
+| Model (Q4_K_M) | Source fidelity | Relevant examples | Mean generated tokens/s | Peak process memory |
+|---|---:|---:|---:|---:|
+| Qwen3.5 2B | 1/2 | 2/2 | 228.9 | 1.61 GiB |
+| Ministral 3 3B | 0/2 | 2/2 | 162.5 | 2.26 GiB |
+| Qwen3.5 4B | 2/2 | 2/2 | 96.1 | 3.36 GiB |
+| Ministral 3 8B | 1/2 | 2/2 | 22.9 | 6.06 GiB |
+
+The measured rate excludes initial loading and time to first token. Local workloads and graphics drivers affect memory and time. The larger model did not provide the strongest source-fidelity outcome in these two cases; recommendations use device-specific calibration where available. Unsupported source rewrites are rejected and the document workflow falls back to confirmed source content.
 
 The project remains technology-focused during development. Healthcare and other licensed occupations require additional eligibility and credential validation before being advertised as supported sectors.
 

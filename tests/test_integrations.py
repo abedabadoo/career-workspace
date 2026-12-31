@@ -12,7 +12,7 @@ import pytest
 from career_core.profile import ApplicantProfile
 from career_core.postings import JobPosting
 from career_core.workspace import Workspace, WorkspaceError
-from career_workspace.cover import CoverEdit, CoverRequest, CoverSave, CoverStore
+from career_workspace.cover import CoverEdit, CoverRequest, CoverRewrite, CoverSave, CoverStore
 from career_workspace.mail import email_links, parse_eml
 from career_workspace.portability import FolderSync, export_archive, read_archive, restore_archive
 from career_workspace.service import create_app
@@ -53,6 +53,25 @@ def test_sparse_cover_letter_and_encrypted_portability(tmp_path):
     assert restored.document_path(record["id"]).read_bytes() == source.read_bytes()
     restore_archive(restored, manifest, files, {"applications", "documents"}, 1)
     assert len(restored.documents()) == 1
+
+
+def test_cover_local_rewrite_is_explicit_and_keeps_prior_version(tmp_path):
+    from types import SimpleNamespace
+    workspace = Workspace(tmp_path / "workspace")
+    workspace.save_profile(ApplicantProfile(name="Jordan Morgan"), expected_revision=0)
+    job_id, _ = workspace.put_job(sample_job())
+    covers = CoverStore(workspace)
+    draft = covers.create(CoverRequest(job_id=job_id))
+    original = covers.save(draft["id"], CoverSave(revision=1, confirmed=True))
+    class MockWriter:
+        def preference(self):
+            return SimpleNamespace(model_id="fictional-model")
+        def _run(self, *args, **kwargs):
+            return {"letter": "Dear Hiring Team,\n\nI am interested in the Operations Associate position and welcome the opportunity to discuss the role.\n\nSincerely,\nJordan Morgan"}, {}
+    rewritten = covers.rewrite(draft["id"], CoverRewrite(revision=1, text=draft["text"], instructions="Keep it concise."), MockWriter())
+    assert rewritten["revision"] == 2 and rewritten["preview"]["ready"]
+    assert workspace.document_path(original["id"]).is_file()
+    assert len(workspace.documents()) == 1
 
 
 def test_two_device_applied_and_undo_state_converge(tmp_path):

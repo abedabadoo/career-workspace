@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "career-workspace"
-version = "0.0.4"
+version = "0.0.5"
 description = "A local-first job search and document workspace."
 readme = "README.md"
 requires-python = ">=3.13,<3.14"

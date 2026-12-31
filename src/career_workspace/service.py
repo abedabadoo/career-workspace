@@ -35,7 +35,7 @@ from career_core.workspace import RevisionConflict, Workspace, WorkspaceError, S
 from resume_engine.editor_models import DraftEdits, DraftRequest, ResumeSettings
 from resume_engine.importing import MAX_BYTES, inspect_document
 from . import EDITION, VERSION
-from .cover import CoverEdit, CoverRequest, CoverSave, CoverStore
+from .cover import CoverEdit, CoverRequest, CoverRewrite, CoverSave, CoverStore
 from .companion import Companion
 from .documents import DocumentError, build_verified_resume
 from .draft_store import DraftStore
@@ -536,6 +536,17 @@ def create_app(workspace: Workspace, origin: str, *, launch_token: str) -> FastA
     def preview_cover(identifier: str, body: CoverEdit):
         with document_lock:
             return covers.preview(identifier, body)
+
+    @app.get("/api/cover/{identifier}", dependencies=protected)
+    def reopen_cover(identifier: str):
+        with document_lock:
+            current = covers.get(identifier)
+            return covers.preview(identifier, CoverEdit(revision=current["revision"], text=current["text"]))
+
+    @app.post("/api/cover/{identifier}/rewrite", dependencies=protected)
+    def rewrite_cover(identifier: str, body: CoverRewrite):
+        with document_lock:
+            return covers.rewrite(identifier, body, models)
 
     @app.get("/api/cover/{identifier}/preview", dependencies=protected)
     def cover_image(identifier: str, revision: int):

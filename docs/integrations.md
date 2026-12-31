@@ -2,7 +2,7 @@
 
 ## Cover letters and portability
 
-Open a permitted posting and choose Cover letter, or use the same action in ResumeForge. Review the proposed draft, edit the wording, refresh the PDF preview and confirm it before saving. The letter can be generated from a sparse profile and requires no previously saved resume.
+Open a permitted posting and choose Cover letter, or use the same action in ResumeForge. Review the proposed draft, edit the wording, refresh the PDF preview and confirm it before saving. The letter can be generated from a sparse profile and requires no previously saved resume. An installed local model can optionally rewrite the letter using the applicant's instructions and supplied company context. Previously saved letters can be reopened for editing.
 
 In Settings, select the archive sections to export or restore. Choose an optional password to encrypt the whole archive using AES-256-GCM with a scrypt-derived key. Document archives include checked PDFs and their related posting data and drafts. Confirm before restoring profile or preferences. A restored draft can be previewed again.
 

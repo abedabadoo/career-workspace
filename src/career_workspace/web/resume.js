@@ -604,6 +604,7 @@ function renderSavedDocuments() {
     actions.append(button("Open PDF", handleEditorAction(() => request(`/api/documents/${version.id}/open`, { method: "POST" }))),
       button("Export copy…", handleEditorAction(() => openExportDialog(version.id))),
       button("Open folder", handleEditorAction(() => request(`/api/documents/${version.id}/folder`, { method: "POST" }))));
+    if (version.kind === "cover_letter" && version.checks?.cover_draft_id) actions.append(button("Edit letter", handleEditorAction(() => reopenCover(version.checks.cover_draft_id))));
     const download = node("a", "Download", "secondary button-link"); download.href = `/api/documents/${version.id}/pdf`; download.download = version.kind === "cover_letter" ? "CoverLetter.pdf" : "Resume.pdf"; actions.append(download);
     item.append(actions); container.append(item);
   }
