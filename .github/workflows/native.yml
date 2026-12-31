@@ -35,6 +35,7 @@ jobs:
       - run: python tools/check_public_tree.py --history
       - run: python packaging/build_native.py
       - run: python packaging/smoke_native.py --installer
+      - run: python packaging/dependency_inventory.py --output dist
       - uses: actions/upload-artifact@v6
         with:
           name: CareerWorkspace-${{ matrix.os }}-${{ matrix.architecture }}
@@ -43,4 +44,6 @@ jobs:
             dist/*.exe
             dist/*.dmg
             dist/*-build.json
+            dist/*-build-dependencies.spdx.json
+            dist/*-build-requirements.txt
           if-no-files-found: error

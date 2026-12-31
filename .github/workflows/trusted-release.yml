@@ -122,12 +122,15 @@ jobs:
           Copy-Item -LiteralPath $files[0].FullName -Destination $env:INSTALLER_PATH -Force
       - run: python packaging/build_native.py --stage receipt --require-trusted
       - run: python packaging/smoke_native.py --installer
+      - run: python packaging/dependency_inventory.py --output dist
       - uses: actions/upload-artifact@v6
         with:
           name: trusted-windows-x64
           path: |
             dist/*-setup.exe
             dist/*-build.json
+            dist/*-build-dependencies.spdx.json
+            dist/*-build-requirements.txt
           if-no-files-found: error
   macos:
     strategy:
@@ -180,12 +183,15 @@ jobs:
           CW_NOTARY_ISSUER: ${{ secrets.CW_MAC_NOTARY_ISSUER }}
         run: python packaging/build_native.py --require-trusted
       - run: python packaging/smoke_native.py --installer
+      - run: python packaging/dependency_inventory.py --output dist
       - uses: actions/upload-artifact@v6
         with:
           name: trusted-macos-${{ matrix.architecture }}
           path: |
             dist/*.dmg
             dist/*-build.json
+            dist/*-build-dependencies.spdx.json
+            dist/*-build-requirements.txt
           if-no-files-found: error
       - if: always()
         shell: bash
