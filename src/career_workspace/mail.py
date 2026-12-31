@@ -2,16 +2,18 @@
 from __future__ import annotations
 
 import base64
+from datetime import datetime, timedelta, timezone
 from email import policy
 from email.parser import BytesParser
 from hashlib import sha256
 from html.parser import HTMLParser
 import json
+from pathlib import Path
 import re
 import secrets
 import threading
 import time
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import parse_qs, quote, urlencode, urlsplit
 import webbrowser
 
 import httpx
@@ -30,6 +32,31 @@ PROVIDERS = {
                 "token": "https://login.microsoftonline.com/common/oauth2/v2.0/token",
                 "scope": "offline_access https://graph.microsoft.com/Mail.Read"},
 }
+PUBLIC_CLIENTS = json.loads(Path(__file__).with_name("oauth_clients.json").read_text(encoding="utf-8"))
+ALERT_SUBJECT = re.compile(r"job alerts?|jobs for you|new jobs|job matches|job recommendations?|recommended jobs|job opportunities", re.I)
+MAX_MESSAGES = 100
+
+
+def gmail_links(payload):
+    bodies = []
+    remaining = 2 * 1024 * 1024
+    def visit(part):
+        nonlocal remaining
+        if remaining <= 0 or part.get("filename"):
+            return
+        for child in part.get("parts", []):
+            visit(child)
+        body = part.get("body", {})
+        encoded = body.get("data", "")
+        if part.get("mimeType") in {"text/plain", "text/html"} and encoded and len(encoded) <= remaining:
+            try:
+                decoded = base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4))
+            except ValueError:
+                return
+            remaining -= len(decoded)
+            bodies.append(decoded.decode("utf-8", errors="replace"))
+    visit(payload)
+    return email_links("\n".join(bodies))
 
 
 class Links(HTMLParser):
@@ -96,7 +123,7 @@ class MailService:
         self.workspace = workspace
         self.origin = origin
         self.service = "CareerWorkspacePublic-" + sha256(str(workspace.root).encode()).hexdigest()[:20]
-        self.lock = threading.Lock()
+        self.lock = threading.RLock()
         self.pending = {}
 
     def _credentials(self, provider):
@@ -115,36 +142,50 @@ class MailService:
                 result[provider] = {"connected": bool(self._credentials(provider)), "vault_available": True}
             except WorkspaceError:
                 result[provider] = {"connected": False, "vault_available": False}
+            result[provider].update(redirect=self.redirect(provider), public_client=bool(PUBLIC_CLIENTS.get(provider)))
         return result
 
-    @property
-    def redirect(self):
-        return self.origin + "/api/mail/oauth/callback"
+    def redirect(self, provider):
+        origin = self.origin if provider == "gmail" else self.origin.replace("127.0.0.1", "localhost", 1)
+        return origin + "/api/mail/oauth/callback"
 
     def connect(self, provider, client_id, client_secret=""):
         self._credentials(provider)
         config = PROVIDERS[provider]
+        if not client_id:
+            client = PUBLIC_CLIENTS.get(provider)
+            if not client:
+                raise WorkspaceError("Use a registered desktop OAuth client for this provider.")
+            client_id, client_secret = client["client_id"], client.get("client_secret", "")
+        if provider == "outlook" and client_secret:
+            raise WorkspaceError("Outlook requires a public desktop client without a client secret.")
         verifier = secrets.token_urlsafe(64)
         state = secrets.token_urlsafe(32)
         challenge = base64.urlsafe_b64encode(sha256(verifier.encode()).digest()).decode().rstrip("=")
         with self.lock:
-            self.pending = {key: value for key, value in self.pending.items() if value["expires"] > time.monotonic()}
-            self.pending[state] = {"provider": provider, "client_id": client_id, "client_secret": client_secret, "verifier": verifier, "expires": time.monotonic()+300}
-        params = {"client_id": client_id, "redirect_uri": self.redirect, "response_type": "code", "scope": config["scope"],
+            self.pending = {key: value for key, value in self.pending.items() if value["expires"] > time.monotonic() and value["provider"] != provider}
+            self.pending[state] = {"provider": provider, "client_id": client_id, "client_secret": client_secret,
+                                   "verifier": verifier, "redirect": self.redirect(provider), "expires": time.monotonic()+300}
+        params = {"client_id": client_id, "redirect_uri": self.redirect(provider), "response_type": "code", "scope": config["scope"],
                   "state": state, "code_challenge": challenge, "code_challenge_method": "S256"}
         if provider == "gmail":
             params.update(access_type="offline", prompt="consent")
         webbrowser.open(config["authorize"] + "?" + urlencode(params))
-        return {"started": True, "redirect": self.redirect}
+        return {"started": True, "redirect": self.redirect(provider)}
 
-    def callback(self, state, code):
+    def callback(self, state, code, host):
         with self.lock:
             pending = self.pending.pop(state, None)
-        if not pending or pending["expires"] < time.monotonic() or not code:
+            if not pending or pending["expires"] < time.monotonic() or not code or urlsplit(pending["redirect"]).netloc != host:
+                raise WorkspaceError("This email authorization expired or was cancelled.")
+            self._exchange(pending, code)
+
+    def _exchange(self, pending, code):
+        if not code:
             raise WorkspaceError("This email authorization expired or was cancelled.")
         provider = pending["provider"]
         params = {"client_id": pending["client_id"], "code": code, "grant_type": "authorization_code",
-                  "redirect_uri": self.redirect, "code_verifier": pending["verifier"]}
+                  "redirect_uri": pending["redirect"], "code_verifier": pending["verifier"]}
         if pending["client_secret"]:
             params["client_secret"] = pending["client_secret"]
         with httpx.Client(timeout=20, trust_env=False) as client:
@@ -154,17 +195,33 @@ class MailService:
             token = result.json()
         if not token.get("access_token") or not token.get("refresh_token"):
             raise WorkspaceError("The provider did not grant a renewable read-only connection.")
+        self._validate_token(provider, token)
         record = {"client_id": pending["client_id"], "client_secret": pending["client_secret"], "token": token,
                   "expires": time.time() + int(token.get("expires_in", 3600))}
         keyring.set_password(self.service, provider, json.dumps(record))
 
     def disconnect(self, provider):
-        record = self._credentials(provider)
-        if record:
-            keyring.delete_password(self.service, provider)
+        with self.lock:
+            record = self._credentials(provider)
+            self.pending = {state: value for state, value in self.pending.items() if value["provider"] != provider}
+            if record:
+                keyring.delete_password(self.service, provider)
         return {"disconnected": True}
 
+    @staticmethod
+    def _validate_token(provider, token):
+        if not token.get("access_token") or token.get("token_type", "").lower() != "bearer":
+            raise WorkspaceError("The provider did not return a usable access token.")
+        scope = token.get("scope", "").lower().split()
+        expected = "https://www.googleapis.com/auth/gmail.readonly" if provider == "gmail" else "mail.read"
+        if scope and not any(item == expected or (provider == "outlook" and item == "https://graph.microsoft.com/mail.read") for item in scope):
+            raise WorkspaceError("The provider did not grant the required read-only mailbox permission.")
+
     def _access(self, provider):
+        with self.lock:
+            return self._refresh_access(provider)
+
+    def _refresh_access(self, provider):
         record = self._credentials(provider)
         if not record:
             raise WorkspaceError("Connect the selected mail account first.")
@@ -178,6 +235,7 @@ class MailService:
             if response.status_code != 200:
                 raise WorkspaceError("The email connection expired. Reconnect the account.")
             token = response.json()
+        self._validate_token(provider, token)
         record["token"].update(token)
         record["expires"] = time.time() + int(token.get("expires_in", 3600))
         keyring.set_password(self.service, provider, json.dumps(record))
@@ -186,30 +244,66 @@ class MailService:
     def search(self, provider):
         token = self._access(provider)
         links = []
+        read = failed = 0
+        limited = False
         with httpx.Client(headers={"Authorization": "Bearer " + token}, timeout=15, trust_env=False) as client:
             if provider == "gmail":
                 base = "https://gmail.googleapis.com/gmail/v1/" + "/".join(("users", "me", "messages"))
-                query = 'newer_than:7d {subject:"job alert" subject:"jobs for you" subject:"new jobs" subject:"job matches"}'
-                response = client.get(base, params={"q": query, "maxResults": 20})
+                query = 'newer_than:7d {subject:"job alert" subject:"jobs for you" subject:"new jobs" subject:"job matches" subject:"recommended jobs" subject:"job recommendation" subject:"job opportunities"}'
+                response = client.get(base, params={"q": query, "maxResults": MAX_MESSAGES})
                 if response.status_code != 200:
                     raise WorkspaceError("Gmail could not read the selected job alerts.")
-                for item in response.json().get("messages", [])[:20]:
-                    message = client.get(base + "/" + item["id"], params={"format": "raw"})
-                    if message.status_code == 200:
-                        encoded = message.json().get("raw", "")
-                        links.extend(parse_eml(base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4))))
+                listing = response.json()
+                limited = bool(listing.get("nextPageToken"))
+                for item in listing.get("messages", [])[:MAX_MESSAGES]:
+                    try:
+                        message = client.get(base + "/" + quote(item["id"], safe=""), params={"format": "full"})
+                        message.raise_for_status()
+                        links.extend(gmail_links(message.json().get("payload", {})))
+                        read += 1
+                    except (httpx.HTTPError, ValueError, KeyError):
+                        failed += 1
             else:
                 base = "https://graph.microsoft.com/v1.0/me"
-                response = client.get(base + "/mailFolders/inbox/messages", params={
-                    "$top": 75, "$select": "id,subject,receivedDateTime", "$orderby": "receivedDateTime desc"})
+                inbox = base + "/mailFolders/inbox/messages"
+                cutoff = (datetime.now(timezone.utc) - timedelta(days=7)).strftime("%Y-%m-%dT%H:%M:%SZ")
+                response = client.get(inbox, params={
+                    "$top": 100, "$select": "id,subject,receivedDateTime", "$orderby": "receivedDateTime desc",
+                    "$filter": f"receivedDateTime ge {cutoff}"})
                 if response.status_code != 200:
                     raise WorkspaceError("Outlook could not read the selected inbox.")
-                for item in response.json().get("value", []):
-                    if re.search(r"job alert|jobs for you|new jobs|job matches|job recommendation", item.get("subject", ""), re.I):
-                        message = client.get(base + "/messages/" + item["id"], params={"$select": "body"})
-                        if message.status_code == 200:
-                            links.extend(email_links(message.json().get("body", {}).get("content", "")))
-        return self.ingest(links)
+                for _ in range(5):
+                    listing = response.json()
+                    for item in listing.get("value", []):
+                        if not ALERT_SUBJECT.search(item.get("subject", "")):
+                            continue
+                        if read + failed >= MAX_MESSAGES:
+                            limited = True
+                            break
+                        try:
+                            message = client.get(base + "/messages/" + quote(item["id"], safe=""), params={"$select": "body"})
+                            message.raise_for_status()
+                            links.extend(email_links(message.json().get("body", {}).get("content", "")[:2 * 1024 * 1024]))
+                            read += 1
+                        except (httpx.HTTPError, ValueError, KeyError):
+                            failed += 1
+                    next_page = listing.get("@odata.nextLink")
+                    if not next_page or limited:
+                        break
+                    parsed = urlsplit(next_page)
+                    if (parsed.scheme, parsed.netloc, parsed.path.lower()) != ("https", "graph.microsoft.com", urlsplit(inbox).path.lower()):
+                        limited = True
+                        break
+                    response = client.get(next_page)
+                    if not response.is_success:
+                        failed += 1
+                        limited = True
+                        break
+                else:
+                    limited = bool(next_page)
+        result = self.ingest(links) | {"messages_read": read, "messages_failed": failed, "scan_limited": limited}
+        self.workspace.save_setting("mail_last_result", result)
+        return result
 
     def ingest(self, links):
         unique = {canonical_url(item["url"]): item for item in links}

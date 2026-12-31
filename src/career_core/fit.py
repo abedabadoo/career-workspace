@@ -332,7 +332,7 @@ def assess_fit(profile: ApplicantProfile, job: JobPosting, preferences: SearchPr
                   + 15 * secondary_score + 10 * _mean(transferable, primary_score) + 5 * _mean(preferred, 1.0))
 
     unknown = any(match.status == "unknown" for match in substantive)
-    if conflict:
+    if eligibility == "excluded":
         score = min(score, 25)
     for match in substantive:
         item = match.requirement

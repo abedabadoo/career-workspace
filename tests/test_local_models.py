@@ -26,7 +26,7 @@ def test_recommendation_hardware_tiers_and_catalog_pins():
     result = recommend_models(snapshot())
     preferred = next(item for item in result["models"] if item["recommended"])
     assert preferred["options"][0]["backend"] == "vulkan"
-    assert preferred["parameters_b"] >= 8
+    assert preferred["id"] == "qwen35-4b-q4"
     assert {"Qwen", "Mistral"} == {item["family"] for item in result["models"]}
     intel = recommend_models(snapshot("Darwin", total=16, available=9, cores=4, gpu=0))
     selected = next(item for item in intel["models"] if item["recommended"])

@@ -15,12 +15,18 @@ import uvicorn
 from career_core.workspace import Workspace, WorkspaceError, default_data_dir
 from .lifecycle import InstanceBusy, InstanceLock
 from .service import create_app
+from .updates import Updater
 
 
 class DesktopBridge:
-    def __init__(self, webview):
+    def __init__(self, webview, ready_file=None):
         self._webview = webview
         self._window = None
+        self._ready_file = ready_file
+
+    def report_ready(self):
+        if self._ready_file:
+            self._ready_file.write_text(json.dumps({"window_ready": True}), encoding="utf-8")
 
     def choose_resume_file(self, suggested: str):
         if self._window is None:
@@ -44,14 +50,20 @@ def main() -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--browser", action="store_true", help="Open in the default browser")
     mode.add_argument("--serve", action="store_true", help="Run the local service without opening a window")
+    mode.add_argument("--recover-checkpoint", metavar="FILENAME", help="Restore a local upgrade checkpoint while the app is closed")
     parser.add_argument("--port", type=int, default=0, help=argparse.SUPPRESS)
     parser.add_argument("--ready-file", type=Path, help=argparse.SUPPRESS)
+    parser.add_argument("--window-ready-file", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if not 0 <= args.port <= 65535:
         parser.error("Invalid local port.")
     try:
         workspace = Workspace(args.data_dir)
         with InstanceLock(workspace.root):
+            if args.recover_checkpoint:
+                retained = Updater(workspace).restore_checkpoint(args.recover_checkpoint)
+                print("Workspace restored. Previous data retained in", retained.name)
+                return 0
             return run(workspace, args)
     except (WorkspaceError, InstanceBusy, OSError) as exc:
         print(str(exc))
@@ -92,15 +104,19 @@ def run(workspace: Workspace, args) -> int:
             elif not args.serve:
                 try:
                     import webview
-                except ImportError as exc:
-                    raise WorkspaceError("Install the desktop extra or use the browser launcher.") from exc
-                webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
-                webview.settings["ALLOW_DOWNLOADS"] = True
-                bridge = DesktopBridge(webview)
-                bridge._window = webview.create_window("Career Workspace", url, width=1120, height=780,
-                                                       min_size=(680, 520), js_api=bridge)
-                webview.start(private_mode=True)
-                return 0
+                    webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
+                    webview.settings["ALLOW_DOWNLOADS"] = True
+                    bridge = DesktopBridge(webview, args.window_ready_file)
+                    bridge._window = webview.create_window("Career Workspace", url, width=1120, height=780,
+                                                           min_size=(680, 520), js_api=bridge)
+                    webview.start(private_mode=True)
+                    return 0
+                except Exception:
+                    # The native web view can be unavailable on a clean device.
+                    # Renew the local browser session even if the failed window consumed it.
+                    fallback = f"{origin}/#launch={app.state.renew_launch()}"
+                    if not webbrowser.open_new_tab(fallback):
+                        raise WorkspaceError("The desktop window and default browser could not open.")
             while thread.is_alive():
                 thread.join(0.5)
         except KeyboardInterrupt:

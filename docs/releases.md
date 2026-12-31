@@ -12,4 +12,4 @@ The native workflow builds Windows x64, Intel macOS and Apple Silicon on separat
 
 Development bundles are for evaluation. Stable distribution requires trusted Windows code signing and macOS Developer ID signing, notarization and clean-device verification. Only releases with an authenticated Ed25519 manifest and a trusted native installer are offered by the application updater. The release manifest records the edition, repository, version, platform, architecture, filename, exact byte count, digest and native-signature status. The private manifest signing key is held outside the repository.
 
-The public source remains available under MIT. See the [PyInstaller usage documentation](https://pyinstaller.org/en/latest/usage.html) and [GitHub hosted runner reference](https://docs.github.com/en/actions/reference/runners/github-hosted-runners).
+The public source remains available under MIT. See the [trusted signing and acceptance instructions](release-acceptance.md), [PyInstaller usage documentation](https://pyinstaller.org/en/latest/usage.html) and [GitHub hosted runner reference](https://docs.github.com/en/actions/reference/runners/github-hosted-runners).

@@ -34,7 +34,7 @@ jobs:
         run: choco install innosetup --yes --no-progress
       - run: python tools/check_public_tree.py --history
       - run: python packaging/build_native.py
-      - run: python packaging/smoke_native.py
+      - run: python packaging/smoke_native.py --installer
       - uses: actions/upload-artifact@v6
         with:
           name: CareerWorkspace-${{ matrix.os }}-${{ matrix.architecture }}

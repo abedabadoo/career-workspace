@@ -5,6 +5,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 jobs:
   compare-public-feeds:
     runs-on: ubuntu-latest
@@ -20,4 +21,20 @@ jobs:
         with:
           name: public-source-observation
           path: source-observation.json
+          retention-days: 30
+      - name: Summarize previous observation windows
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          mkdir -p past-observations/current
+          cp source-observation.json past-observations/current/
+          for run in $(gh run list --workflow observation.yml --status completed --limit 30 --json databaseId,conclusion --jq '.[] | select(.conclusion == "success") | .databaseId'); do
+            gh run download "$run" --name public-source-observation --dir "past-observations/$run" || true
+          done
+          python tools/summarize_observations.py past-observations --output observation-windows.json
+      - uses: actions/upload-artifact@v6
+        with:
+          name: source-observation-windows
+          path: observation-windows.json
           retention-days: 30

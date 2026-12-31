@@ -142,7 +142,11 @@ def recommend_models(snapshot: dict, *, source=None, installed=(), installed_run
         # Prioritize interactive CPU generation over the largest model that
         # can technically load, especially on older or small-memory laptops.
         preferred = [row for row in usable if row["parameters_b"] <= (4 if snapshot["physical_cpu_cores"] >= 4 else 3)]
-    chosen = max(preferred, key=lambda item: (item["parameters_b"], item["quantization"] == "Q4_K_M"), default=None)
+    # Prefer the balanced model that completed the fictional writing holdout.
+    # Larger weights remain selectable, and device-specific calibration can override this default.
+    validated_priority = {"qwen35-4b-q4": 2, "qwen35-2b-q4": 1}
+    chosen = max(preferred, key=lambda item: (validated_priority.get(item["id"], 0), item["parameters_b"],
+                                             item["quantization"] == "Q4_K_M"), default=None)
     measured = []
     for row in usable:
         option = row["options"][0]

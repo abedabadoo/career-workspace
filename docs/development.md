@@ -4,7 +4,7 @@ This independent public workspace is the first implementation stage of a combine
 
 The product starts on loopback with its own workspace marker, process lock and random browser session. A directory already belonging to an unrelated application is rejected. The profile is always local and starts empty.
 
-Working functions in 0.0.5 include:
+Working functions in 0.0.6 include:
 
 - Manual profile review and PDF/DOCX/paste text inspection, including separate skills, certifications, education and interests.
 - Versioned local application records, exact posting identity, alternate links, removal tombstones and posting-age cleanup.
@@ -53,6 +53,6 @@ The project remains technology-focused during development. Healthcare and other 
 
 The planned Gmail connector requires an installed-application OAuth client and provider review for public use of the readonly mail scope. Google classifies this scope as restricted. The local-only design is intended to avoid transferring mailbox data through application-operated servers; verification requirements still apply, and the approved use case must be evaluated before registration or distribution. See [Gmail scopes](https://developers.google.com/workspace/gmail/api/auth/scopes), [restricted scope verification](https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification) and [desktop OAuth](https://developers.google.com/identity/protocols/oauth2/native-app).
 
-Outlook can use an interactive public-client registration with delegated Microsoft Graph Mail.Read consent for personal and eligible organizational accounts. Organization policies can restrict consent. See [desktop registration](https://learn.microsoft.com/en-us/entra/identity-platform/scenario-desktop-app-registration) and [Graph permissions](https://learn.microsoft.com/en-us/graph/permissions-reference). Registration, token storage, revocation, mail ingestion and provider acceptance remain subsequent work.
+Outlook can use an interactive public-client registration with delegated Microsoft Graph Mail.Read consent for personal and eligible organizational accounts. Organization policies can restrict consent. See [desktop registration](https://learn.microsoft.com/en-us/entra/identity-platform/scenario-desktop-app-registration) and [Graph permissions](https://learn.microsoft.com/en-us/graph/permissions-reference). Registration and provider acceptance remain pending. Local credential storage, disconnect, PKCE authorization and alert ingestion are implemented and exercised with fictional provider responses.
 
 Every new fixture must be fictional. Generated documents, applicant profiles, credentials, runtime databases, downloads and real evaluation records belong outside Git. The public-tree check verifies the current tracked content or all committed objects when the history flag is supplied.

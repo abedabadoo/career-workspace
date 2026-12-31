@@ -4,11 +4,12 @@ from datetime import datetime, timezone
 import argparse
 import json
 from pathlib import Path
+from urllib.parse import urlsplit
+from uuid import UUID
 
 import httpx
 
 from career_core.discovery import provider_for
-from career_core.identity import provider_identity
 
 
 BOARDS = {
@@ -31,19 +32,42 @@ def comparison(task):
                 direct.raise_for_status()
                 expected = {f"greenhouse:{board.lower()}:{item['id']}" for item in direct.json()["jobs"] if "id" in item}
             elif provider == "lever":
-                direct = client.get(f"https://api.lever.co/v0/postings/{board}", params={"mode": "json", "limit": 100, "skip": 0})
-                direct.raise_for_status()
-                expected = {provider_identity({"url": item.get("hostedUrl", "")}) for item in direct.json()}
+                expected = set()
+                for offset in range(0, 5000, 100):
+                    direct = client.get(f"https://api.lever.co/v0/postings/{board}", params={"mode": "json", "limit": 100, "skip": offset})
+                    direct.raise_for_status()
+                    rows = direct.json()
+                    expected.update(f"lever:{board.lower()}:{UUID(item['id'])}" for item in rows)
+                    if len(rows) < 100:
+                        break
+                else:
+                    return outcome | {"status": "reference_incomplete"}
             else:
                 direct = client.get(f"https://api.ashbyhq.com/posting-api/job-board/{board}")
                 direct.raise_for_status()
-                expected = {provider_identity({"url": item.get("jobUrl", "")}) for item in direct.json()["jobs"]}
-            expected.discard(None)
+                expected = set()
+                for item in direct.json()["jobs"]:
+                    url = urlsplit(item["jobUrl"])
+                    if url.hostname != "jobs.ashbyhq.com":
+                        raise ValueError("Unexpected reference posting URL")
+                    _, account, identifier = url.path.rstrip("/").split("/")
+                    if account.lower() != board.lower():
+                        raise ValueError("Unexpected reference board")
+                    expected.add(f"ashby:{board.lower()}:{UUID(identifier)}")
             if not expected:
                 return outcome | {"status": "empty", "visible": 0}
             result = provider_for(client, provider).search(board)
-            actual = {item.provider_id for item in result.jobs}
-            return outcome | {"status": result.status, "visible": len(expected), "matched": len(expected & actual), "adapter_count": len(actual)}
+            jobs = list(result.jobs)
+            while result.next_cursor and len(jobs) < 5000 and result.status == "partial":
+                following = provider_for(client, provider).search(board, cursor=result.next_cursor)
+                jobs.extend(following.jobs)
+                if following.next_cursor == result.next_cursor:
+                    result = following
+                    break
+                result = following
+            actual = {item.provider_id for item in jobs}
+            return outcome | {"status": result.status, "visible": len(expected), "matched": len(expected & actual),
+                              "adapter_count": len(actual), "duplicates": len(jobs) - len(actual)}
     except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
         return outcome | {"status": "unavailable", "reason": type(exc).__name__}
 

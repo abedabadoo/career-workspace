@@ -110,6 +110,12 @@ def acceptable_rewrite(source: str, draft: str) -> bool:
         return False
     if _numbers(source) != _numbers(draft):
         return False
+    ownership = re.compile(r"\b(?:led|owned|directed|supervised|managed a team|headed|solely|independently)\b", re.I)
+    leadership = re.compile(r"\b(?:assisted|supported|helped|contributed|participated|under supervision)\b", re.I)
+    if ownership.search(draft) and not ownership.search(source):
+        return False
+    if leadership.search(source) and not leadership.search(draft):
+        return False
     source_tools = {concept.label for concept, *_ in concept_hits(source)}
     draft_tools = {concept.label for concept, *_ in concept_hits(draft)}
     if draft_tools - source_tools:

@@ -62,3 +62,14 @@ def test_framework_telemetry_disabled_even_with_inherited_settings(tmp_path, mon
         assert client.get("/api/health").status_code == 200
     config = app._telemetry
     assert all(config[name] is False for name in ("tracing", "metrics", "logs", "operation_spans", "auto_configure"))
+
+
+def test_window_fallback_renews_the_session(tmp_path):
+    app = create_app(Workspace(tmp_path / "public"), ORIGIN, launch_token="first-launch")
+    with TestClient(app, base_url=ORIGIN) as client:
+        assert client.post("/api/session", headers={"Origin": ORIGIN}, json={"launch_token": "first-launch"}).is_success
+        assert client.get("/api/state").is_success
+        new_token = app.state.renew_launch()
+        assert client.get("/api/state").status_code == 401
+        assert client.post("/api/session", headers={"Origin": ORIGIN}, json={"launch_token": new_token}).is_success
+        assert client.get("/api/state").is_success

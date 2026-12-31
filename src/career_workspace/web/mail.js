@@ -2,7 +2,9 @@
 let mailInfo;
 function renderMailResult(result) {
   if (!result) return;
-  $("mailResult").textContent = `${result.links} links · ${result.verified} verified · ${result.new} new opportunities`;
+  $("mailResult").textContent = `${result.links} links · ${result.verified} verified · ${result.new} new opportunities` +
+    (result.messages_read === undefined ? "" : ` · ${result.messages_read} alerts read · ${result.messages_failed} failed`) +
+    (result.scan_limited ? " · Scan limit reached; some recent messages may remain." : "");
   const list = $("mailUnresolved");
   list.replaceChildren();
   if (result.unresolved.length) list.append(node("strong", "Links requiring manual review"));
@@ -22,7 +24,10 @@ async function loadMail() {
   mailInfo = await request("/api/mail");
   const record = mailInfo.providers[$("mailProvider").value];
   $("mailConnection").textContent = record.connected ? "Connected · read-only" : record.vault_available ? "Account disconnected" : "Operating system credential storage is unavailable.";
-  $("mailRedirect").textContent = "Loopback redirect URI · " + mailInfo.redirect;
+  $("mailRedirect").textContent = "Loopback redirect URI · " + record.redirect;
+  $("mailClient").placeholder = record.public_client ? "Optional override" : "Registered desktop client ID";
+  $("mailSecret").disabled = $("mailProvider").value === "outlook";
+  if ($("mailSecret").disabled) $("mailSecret").value = "";
   $("mailSearch").disabled = !record.connected;
   $("mailDisconnect").disabled = !record.connected;
   renderMailResult(mailInfo.last);

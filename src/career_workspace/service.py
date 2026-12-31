@@ -142,13 +142,18 @@ class SyncAdopt(LocalModel):
 
 class MailConnect(LocalModel):
     provider: str
-    client_id: str = Field(min_length=1, max_length=500)
+    client_id: str = Field(default="", max_length=500)
     client_secret: str = Field(default="", max_length=500)
 
 
 class UpdatePreferences(LocalModel):
     channel: str = "stable"
     automatic: bool = False
+
+
+class UpdateInstall(LocalModel):
+    version: str = Field(max_length=80)
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
 class CompanionExchange(LocalModel):
@@ -207,9 +212,22 @@ def create_app(workspace: Workspace, origin: str, *, launch_token: str) -> FastA
     document_lock = threading.Lock()
     web_root = Path(__file__).with_name("web")
 
+    def renew_launch():
+        nonlocal opened, launch_token, session
+        with session_lock:
+            opened = False
+            launch_token = secrets.token_urlsafe(32)
+            session = secrets.token_urlsafe(32)
+            return launch_token
+
+    # Only the local launcher can renew the one-use token after a native window failure.
+    app.state.renew_launch = renew_launch
+
     @app.middleware("http")
     async def local_boundary(request: Request, call_next):
-        if request.headers.get("host") != parsed.netloc:
+        outlook_callback = (request.method == "GET" and request.url.path == "/api/mail/oauth/callback"
+                            and request.headers.get("host") == f"localhost:{parsed.port}")
+        if request.headers.get("host") != parsed.netloc and not outlook_callback:
             return JSONResponse({"detail": "This application only accepts its local address."}, status_code=403)
         cross_origin = request.headers.get("origin")
         extension_route = request.url.path.startswith("/api/companion/extension/")
@@ -612,8 +630,16 @@ def create_app(workspace: Workspace, origin: str, *, launch_token: str) -> FastA
         return updater.configure(body.channel, body.automatic)
 
     @app.post("/api/updates/install", dependencies=protected)
-    def install_update():
-        return updater.install()
+    def install_update(body: UpdateInstall):
+        return updater.install(body.version, body.sha256)
+
+    @app.get("/api/updates/rollback", dependencies=protected)
+    def available_rollback():
+        return {"installers": [{"version": item["version"], "sha256": item["sha256"]} for item in updater.rollback_options()]}
+
+    @app.post("/api/updates/rollback", dependencies=protected)
+    def rollback_update(body: UpdateInstall):
+        return updater.rollback(body.version, body.sha256)
 
     @app.post("/api/archive/export", dependencies=protected)
     def full_archive(body: ArchiveExport):
@@ -655,15 +681,15 @@ def create_app(workspace: Workspace, origin: str, *, launch_token: str) -> FastA
 
     @app.get("/api/mail", dependencies=protected)
     def mail_status():
-        return {"providers": mail.status(), "last": workspace.setting("mail_last_result", None), "redirect": mail.redirect}
+        return {"providers": mail.status(), "last": workspace.setting("mail_last_result", None)}
 
     @app.post("/api/mail/connect", dependencies=protected)
     def mail_connect(body: MailConnect):
         return mail.connect(body.provider, body.client_id, body.client_secret)
 
     @app.get("/api/mail/oauth/callback")
-    def mail_callback(state: str = "", code: str = ""):
-        mail.callback(state, code)
+    def mail_callback(request: Request, state: str = "", code: str = ""):
+        mail.callback(state, code, request.headers.get("host", ""))
         return Response("Email connected. Return to Career Workspace, then choose Search alerts.", media_type="text/plain")
 
     @app.delete("/api/mail/{provider}", dependencies=protected)

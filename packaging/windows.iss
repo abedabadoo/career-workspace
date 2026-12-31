@@ -1,13 +1,19 @@
 #ifndef AppVersion
-  #define AppVersion "0.0.5"
+  #define AppVersion "0.0.6"
 #endif
 #ifndef OutputName
   #define OutputName "CareerWorkspace-setup"
+#endif
+#ifndef AppNumericVersion
+  #define AppNumericVersion "0.0.6"
 #endif
 [Setup]
 AppId={{69F579AC-249D-47FC-86B9-CEAE8C881E66}
 AppName=Career Workspace
 AppVersion={#AppVersion}
+VersionInfoVersion={#AppNumericVersion}
+VersionInfoProductName=Career Workspace
+VersionInfoProductVersion={#AppVersion}
 DefaultDirName={localappdata}\Programs\CareerWorkspacePublic
 DefaultGroupName=Career Workspace
 OutputDir=..\dist

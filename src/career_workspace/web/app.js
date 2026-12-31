@@ -662,8 +662,10 @@ async function restoreBackup() {
   notify("Backup restored.");
 }
 
+let selectedUpdate;
 async function checkUpdates() {
   const result = await request("/api/updates");
+  selectedUpdate = result.available ? result : null;
   $("updateStatus").textContent = result.message;
   $("installUpdate").hidden = !result.available;
   if (result.available && currentView !== "settings") showView("settings");
@@ -675,6 +677,25 @@ async function loadUpdatePreferences() {
   $("updateChannel").value = result.channel;
   $("updateAutomatic").checked = result.automatic;
   return result;
+}
+
+async function listRollbackInstallers() {
+  const result = await request("/api/updates/rollback");
+  const list = $("rollbackInstallers");
+  list.replaceChildren();
+  if (!result.installers.length) {
+    list.append(node("p", "No previously downloaded compatible signed installers are available.", "muted"));
+    return;
+  }
+  for (const item of result.installers) {
+    const row = node("div", null, "document-row");
+    row.append(node("span", `Version ${item.version}`), button("Reinstall…", (event) => clicked(event.currentTarget, async () => {
+      if (!window.confirm(`Reinstall version ${item.version}? Current records will be preserved in a local checkpoint first.`)) return;
+      await request("/api/updates/rollback", {method:"POST",data:item});
+      notify("Verified previous installer opened.");
+    }), "secondary"));
+    list.append(row);
+  }
 }
 
 async function nextWizard() {
@@ -792,9 +813,10 @@ function bindActions() {
     notify("Update preferences saved.");
   }));
   $("installUpdate").addEventListener("click", (event) => clicked(event.currentTarget, async () => {
-    if (!window.confirm("Download and open the verified installer? You can close the workspace when the installer requests it.")) return;
-    await request("/api/updates/install", {method:"POST"}); notify("Verified installer opened.");
+    if (!selectedUpdate || !window.confirm(`Download and open the verified ${selectedUpdate.version} installer? A local workspace checkpoint will be created first.`)) return;
+    await request("/api/updates/install", {method:"POST",data:{version:selectedUpdate.version,sha256:selectedUpdate.sha256}}); notify("Verified installer opened.");
   }));
+  $("listRollback").addEventListener("click", (event) => clicked(event.currentTarget, listRollbackInstallers));
 }
 
 async function start() {
@@ -815,6 +837,9 @@ async function start() {
     const updatePreferences = await loadUpdatePreferences();
     $("connection").hidden = true;
     $("shell").hidden = false;
+    const reportReady = () => window.pywebview?.api?.report_ready?.();
+    if (window.pywebview?.api) reportReady();
+    else window.addEventListener("pywebviewready", reportReady, {once:true});
     if (window.innerWidth <= 900) {
       $("shell").classList.add("collapsed");
       $("collapseSidebar").textContent = "›";

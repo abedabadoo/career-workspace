@@ -128,11 +128,33 @@ def test_release_manifest_signature_and_platform_gate(monkeypatch):
     key = Ed25519PrivateKey.generate()
     public = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
     monkeypatch.setitem(updates.TRUST, "ed25519_public", base64.b64encode(public).decode())
-    asset = {"system": "Windows", "architecture": "x64", "filename": "example.exe", "bytes": 100,
-             "sha256": "a"*64, "native_signed": True, "url": f"https://github.com/{updates.REPOSITORY}/releases/download/v9.0.0/example.exe"}
-    value = json.dumps({"edition": "career-workspace-public", "repository": updates.REPOSITORY, "version": "9.0.0", "tag": "v9.0.0", "assets": [asset]}).encode()
+    filename = "CareerWorkspace-9.0.0-windows-x64-setup.exe"
+    asset = {"system": "Windows", "architecture": "x64", "filename": filename, "bytes": 100,
+             "sha256": "a"*64, "native_signed": True, "url": f"https://github.com/{updates.REPOSITORY}/releases/download/v9.0.0/{filename}"}
+    data = {"edition": "career-workspace-public", "repository": updates.REPOSITORY, "version": "9.0.0",
+            "tag": "v9.0.0", "protocol": 1, "schema": 3, "build": "a"*40, "catalog_sha256": "b"*64, "assets": [asset]}
+    value = json.dumps(data).encode()
     signature = base64.b64encode(key.sign(value))
     assert updates.verified_manifest(value, signature, system="Windows", arch="x64")["version"] == "9.0.0"
     assert updates.verified_manifest(value, signature, system="Darwin", arch="arm64") is None
     with pytest.raises(WorkspaceError):
         updates.verified_manifest(value+b" ", signature, system="Windows", arch="x64")
+    with pytest.raises(WorkspaceError):
+        updates.verified_manifest(value, signature, system="Windows", arch="x64", release_tag="v9.0.1")
+    asset["native_signed"] = "true"
+    value = json.dumps(data).encode()
+    assert updates.verified_manifest(value, base64.b64encode(key.sign(value)), system="Windows", arch="x64") is None
+
+
+def test_update_checkpoint_contains_profile(tmp_path):
+    workspace = Workspace(tmp_path / "workspace")
+    workspace.save_profile(ApplicantProfile(name="Jordan Morgan"), expected_revision=0)
+    checkpoint = updates.Updater(workspace).checkpoint({"version": "9.0.0"})
+    import sqlite3
+    with sqlite3.connect(checkpoint) as db:
+        assert db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    workspace.save_profile(ApplicantProfile(name="Casey Rivers"), expected_revision=1)
+    assert b"Jordan Morgan" in checkpoint.read_bytes()
+    retained = updates.Updater(workspace).restore_checkpoint(checkpoint.name)
+    assert workspace.profile()[0].name == "Jordan Morgan"
+    assert b"Casey Rivers" in retained.read_bytes()
