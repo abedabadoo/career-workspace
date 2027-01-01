@@ -128,7 +128,7 @@ def test_release_manifest_signature_and_platform_gate(monkeypatch):
     key = Ed25519PrivateKey.generate()
     public = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
     monkeypatch.setitem(updates.TRUST, "ed25519_public", base64.b64encode(public).decode())
-    filename = "CareerWorkspace-9.0.0-windows-x64-setup.exe"
+    filename = "RoleTenon-9.0.0-windows-x64-setup.exe"
     asset = {"system": "Windows", "architecture": "x64", "filename": filename, "bytes": 100,
              "sha256": "a"*64, "native_signed": True, "url": f"https://github.com/{updates.REPOSITORY}/releases/download/v9.0.0/{filename}"}
     data = {"edition": "career-workspace-public", "repository": updates.REPOSITORY, "version": "9.0.0",

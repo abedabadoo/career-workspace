@@ -41,7 +41,7 @@ function bindPortability() {
     const response = await fetch("/api/archive/export", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({scopes:archiveScopes(),password:$("archivePassword").value})});
     if (!response.ok) throw new Error((await response.json()).detail);
     const url = URL.createObjectURL(await response.blob());
-    const link = document.createElement("a"); link.href = url; link.download = "CareerWorkspace.cwarchive"; link.click();
+    const link = document.createElement("a"); link.href = url; link.download = "RoleTenon.cwarchive"; link.click();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
     $("archiveStatus").textContent = "Archive exported.";
   }));

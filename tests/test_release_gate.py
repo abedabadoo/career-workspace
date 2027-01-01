@@ -13,7 +13,7 @@ def test_release_manifest_requires_three_matching_trusted_receipts(tmp_path):
     identity = {"edition": module.EDITION, "version": "9.0.0", "build": "a"*40, "protocol": 1,
                 "schema": module.SCHEMA, "catalog_sha256": "b"*64, "app_verified": True}
     for (system, architecture), suffix in module.PLATFORMS.items():
-        filename = "CareerWorkspace-9.0.0-" + suffix
+        filename = "RoleTenon-9.0.0-" + suffix
         artifact = tmp_path / filename
         artifact.write_bytes(filename.encode())
         receipt = identity | {"system": system, "architecture": architecture, "artifacts": [

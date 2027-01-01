@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Career Workspace</title>
+  <title>RoleTenon</title>
   <link rel="stylesheet" href="/assets/style.css">
   <link rel="stylesheet" href="/assets/resume.css">
   <script src="/assets/resume.js" defer></script>
@@ -15,15 +15,15 @@
 </head>
 <body>
   <div id="connection" class="connection" role="status">
-    <div class="brand-mark">C</div>
-    <h1>Career Workspace</h1>
+    <div class="brand-mark"><span class="brand-joint"></span></div>
+    <h1>RoleTenon</h1>
     <p id="connectionMessage">Connecting to your local workspace…</p>
   </div>
   <div class="shell" id="shell" hidden>
     <aside class="sidebar" id="sidebar">
       <div class="brand">
-        <div class="brand-mark" aria-hidden="true">C</div>
-        <div class="brand-copy"><strong>Career Workspace</strong><small>LOCAL JOB SEARCH</small></div>
+        <div class="brand-mark" aria-hidden="true"><span class="brand-joint"></span></div>
+        <div class="brand-copy"><strong>RoleTenon</strong><small>LOCAL JOB SEARCH</small></div>
         <button type="button" class="collapse-button" id="collapseSidebar" title="Collapse sidebar" aria-label="Collapse sidebar" aria-expanded="true">‹</button>
       </div>
       <nav aria-label="Workspace" id="navigation">
@@ -40,7 +40,7 @@
       </div>
     </aside>
     <main class="main" id="main">
-      <header class="topbar"><span id="breadcrumb">Workspace</span><span class="build-label">Development build 0.0.8</span></header>
+      <header class="topbar"><span id="breadcrumb">Workspace</span><span class="build-label">Development build 0.0.9</span></header>
       <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
       <section id="wizard" class="wizard panel" hidden aria-labelledby="wizardTitle">
         <div class="wizard-top"><span class="muted" id="wizardProgress">Step 1 of 4</span><div class="steps" id="wizardSteps" aria-hidden="true"><i></i><i></i><i></i><i></i></div></div>
@@ -103,7 +103,7 @@
         <div class="panel list-panel"><div id="appliedList" class="job-list"></div></div>
       </section>
       <section id="view-resume" class="view" hidden aria-labelledby="resumeTitle">
-        <div class="page-header"><div><h1 id="resumeTitle">ResumeForge</h1><p class="lead">Tailor, edit and check a resume for your next application.</p></div><button type="button" id="resumeNew" class="secondary" hidden>New draft</button></div>
+        <div class="page-header"><div><h1 id="resumeTitle">Resume workspace</h1><p class="lead">Tailor, edit and check a resume for your next application.</p></div><button type="button" id="resumeNew" class="secondary" hidden>New draft</button></div>
         <div id="resumeSetup" class="split-grid">
           <form id="resumeTargetForm" class="panel form-panel">
             <h2>Target opportunity</h2>
@@ -248,13 +248,13 @@
           <div class="actions form-actions"><button class="primary" type="submit">Save search preferences</button></div>
         </form>
         <form id="resumeSettingsForm" class="panel form-panel">
-          <div class="section-heading"><div><h2>ResumeForge defaults</h2><p class="muted small">Choose how new drafts are prepared.</p></div></div>
+          <div class="section-heading"><div><h2>Resume defaults</h2><p class="muted small">Choose how new drafts are prepared.</p></div></div>
           <div class="form-grid">
             <label>Workflow<select name="workflow"><option value="professional">Professional</option><option value="quick_part_time">Quick Part-Time</option></select></label>
             <label>Writing mode<select name="mode"><option value="inspiration">Inspiration</option><option value="rewrite">Rewrite my experience</option><option value="verified">Verified wording</option></select></label>
             <label>Paper<select name="page_size"><option value="letter">US Letter</option><option value="a4">A4</option></select></label>
             <label>Page limit<select name="page_limit"><option value="1">One page</option><option value="2">Allow two pages</option></select></label>
-            <label class="full">Default export folder (optional)<input name="export_folder" maxlength="1000" placeholder="Downloads / Career Workspace Docs"></label>
+            <label class="full">Default export folder (optional)<input name="export_folder" maxlength="1000" placeholder="Downloads / RoleTenon Docs"></label>
             <label class="inline-check full"><input name="auto_enabled" type="checkbox"> Automatically prepare resume drafts for matching opportunities</label>
             <label>Minimum fit (%)<input name="auto_threshold" type="number" min="0" max="100"></label>
             <label>Drafts per search<input name="auto_limit" type="number" min="1" max="12"></label>

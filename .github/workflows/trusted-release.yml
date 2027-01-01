@@ -7,6 +7,10 @@ on:
         type: choice
         options: [signpath, azure]
         default: signpath
+      sign_macos:
+        description: Include Developer ID signed macOS packages
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -133,6 +137,7 @@ jobs:
             dist/*-build-requirements.txt
           if-no-files-found: error
   macos:
+    if: inputs.sign_macos
     strategy:
       fail-fast: false
       matrix:

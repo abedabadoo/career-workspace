@@ -45,7 +45,7 @@ class DesktopBridge:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Career Workspace development launcher")
+    parser = argparse.ArgumentParser(description="RoleTenon development launcher")
     parser.add_argument("--data-dir", type=Path, default=default_data_dir())
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--browser", action="store_true", help="Open in the default browser")
@@ -97,7 +97,7 @@ def run(workspace: Workspace, args) -> int:
             raise WorkspaceError("The local workspace service could not start.")
         if args.ready_file:
             args.ready_file.write_text(json.dumps({"url": url, "origin": origin}), encoding="utf-8")
-        print(f"Career Workspace is running at {origin}/", flush=True)
+        print(f"RoleTenon is running at {origin}/", flush=True)
         try:
             if args.browser:
                 webbrowser.open_new_tab(url)
@@ -107,7 +107,7 @@ def run(workspace: Workspace, args) -> int:
                     webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
                     webview.settings["ALLOW_DOWNLOADS"] = True
                     bridge = DesktopBridge(webview, args.window_ready_file)
-                    bridge._window = webview.create_window("Career Workspace", url, width=1120, height=780,
+                    bridge._window = webview.create_window("RoleTenon", url, width=1120, height=780,
                                                            min_size=(680, 520), js_api=bridge)
                     webview.start(private_mode=True)
                     return 0

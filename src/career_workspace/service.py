@@ -202,7 +202,7 @@ def create_app(workspace: Workspace, origin: str, *, launch_token: str) -> FastA
             folder_sync.close()
 
     app = FastAPI(
-        title="Career Workspace", version=VERSION, docs_url=None, redoc_url=None, openapi_url=None,
+        title="RoleTenon", version=VERSION, docs_url=None, redoc_url=None, openapi_url=None,
         lifespan=lifespan,
         telemetry={"tracing": False, "metrics": False, "logs": False,
                    "operation_spans": False, "auto_configure": False},
@@ -328,7 +328,7 @@ def create_app(workspace: Workspace, origin: str, *, launch_token: str) -> FastA
     def export_profile():
         profile, _ = workspace.profile()
         return Response(profile.model_dump_json(indent=2), media_type="application/json",
-                        headers={"Content-Disposition": "attachment; filename=CareerWorkspace-profile.json"})
+                        headers={"Content-Disposition": "attachment; filename=RoleTenon-profile.json"})
 
     @app.post("/api/profile/inspect", dependencies=protected)
     async def inspect(request: Request, filename: str):
@@ -626,7 +626,7 @@ def create_app(workspace: Workspace, origin: str, *, launch_token: str) -> FastA
     @app.get("/api/backup", dependencies=protected)
     def download_backup():
         return Response(workspace.backup(), media_type="application/json",
-                        headers={"Content-Disposition": 'attachment; filename="CareerWorkspace-backup.json"'})
+                        headers={"Content-Disposition": 'attachment; filename="RoleTenon-backup.json"'})
 
     @app.post("/api/backup/preview", dependencies=protected)
     def preview_backup(body: BackupInput):
@@ -665,7 +665,7 @@ def create_app(workspace: Workspace, origin: str, *, launch_token: str) -> FastA
     @app.post("/api/archive/export", dependencies=protected)
     def full_archive(body: ArchiveExport):
         return Response(export_archive(workspace, body.scopes, body.password), media_type="application/octet-stream",
-                        headers={"Content-Disposition": "attachment; filename=CareerWorkspace.cwarchive"})
+                        headers={"Content-Disposition": "attachment; filename=RoleTenon.cwarchive"})
 
     @app.post("/api/archive/preview", dependencies=protected)
     def full_archive_preview(body: ArchiveImport):
@@ -711,7 +711,7 @@ def create_app(workspace: Workspace, origin: str, *, launch_token: str) -> FastA
     @app.get("/api/mail/oauth/callback")
     def mail_callback(request: Request, state: str = "", code: str = ""):
         mail.callback(state, code, request.headers.get("host", ""))
-        return Response("Email connected. Return to Career Workspace, then choose Search alerts.", media_type="text/plain")
+        return Response("Email connected. Return to RoleTenon, then choose Search alerts.", media_type="text/plain")
 
     @app.delete("/api/mail/{provider}", dependencies=protected)
     def mail_disconnect(provider: str):

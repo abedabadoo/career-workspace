@@ -25,9 +25,9 @@ def inventory():
     arch = architecture(platform.machine())
     namespace = f"https://github.com/abedabadoo/career-workspace/releases/v{VERSION}/{system}-{arch}/build-environment"
     doc = {"spdxVersion": "SPDX-2.3", "dataLicense": "CC0-1.0", "SPDXID": "SPDXRef-DOCUMENT",
-           "name": f"Career Workspace {VERSION} {system} {arch} build environment dependency inventory",
+           "name": f"RoleTenon {VERSION} {system} {arch} build environment dependency inventory",
            "documentNamespace": namespace, "creationInfo": {"created": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-           "creators": ["Tool: Career Workspace native dependency inventory"]}, "packages": packages,
+           "creators": ["Tool: RoleTenon native dependency inventory"]}, "packages": packages,
            "relationships": [{"spdxElementId": "SPDXRef-DOCUMENT", "relationshipType": "DESCRIBES",
                               "relatedSpdxElement": item["SPDXID"]} for item in packages]}
     return doc, [f"{item['name']}=={item['versionInfo']}" for item in packages if item["name"].lower().replace("_", "-") != "career-workspace"]
@@ -41,6 +41,6 @@ if __name__ == "__main__":
     doc, lock = inventory()
     system = "macos" if platform.system() == "Darwin" else platform.system().lower()
     arch = architecture(platform.machine())
-    prefix = f"CareerWorkspace-{VERSION}-{system}-{arch}"
+    prefix = f"RoleTenon-{VERSION}-{system}-{arch}"
     (args.output / (prefix + "-build-dependencies.spdx.json")).write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
     (args.output / (prefix + "-build-requirements.txt")).write_text("\n".join(lock) + "\n", encoding="utf-8")

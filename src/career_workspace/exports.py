@@ -39,7 +39,10 @@ def suggested_path(workspace: Workspace, document_id: str, root: str = "") -> Pa
                       and job["title"].casefold() == title.casefold() and job["id"] != document["job_id"]]
         if duplicates:
             folder += " - " + document["job_id"][:8]
-    base = Path(root).expanduser() if root else Path.home() / "Downloads" / "Career Workspace Docs"
+    downloads = Path.home() / "Downloads"
+    legacy = downloads / "Career Workspace Docs"
+    default = legacy if legacy.is_dir() else downloads / "RoleTenon Docs"
+    base = Path(root).expanduser() if root else default
     if not base.is_absolute():
         raise WorkspaceError("Choose an absolute document folder in Settings.")
     return base / folder / ("CoverLetter.pdf" if document["kind"] == "cover_letter" else "Resume.pdf")

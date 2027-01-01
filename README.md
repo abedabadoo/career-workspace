@@ -1,14 +1,14 @@
-# Career Workspace
+# RoleTenon
 
-Career Workspace is the working name of an independent, local-first open-source job search and resume application. It is currently an early development build.
+RoleTenon (formerly Career Workspace in early previews) is an independent, local-first open-source job search and resume application. It is currently an early development build.
 
 ## Development status
 
-Development build 0.0.8 includes an isolated local workspace, resumable onboarding, reviewed PDF/DOCX and profile JSON import, local application tracking, job qualification assessment and an editable ResumeForge workflow. The application starts with an empty profile.
+Development build 0.0.9 includes an isolated local workspace, resumable onboarding, reviewed PDF/DOCX and profile JSON import, local application tracking, job qualification assessment and an editable resume workflow. The application starts with an empty profile.
 
 Configure employer boards in Settings, or choose from the technology starter catalog. Start a single search or enable background monitoring. Greenhouse, Lever (including Europe), and Ashby are supported through their published job feeds. The app records source outcomes, applies local job preferences, and preserves posting dates when they can be established. Each reviewed posting shows qualifications, supporting profile evidence and gaps. Posting recency affects opportunity order independently of qualification fit.
 
-Open an opportunity in ResumeForge or paste a posting. Adjust ranked priorities, choose verified wording, source-based rewriting or hypothetical achievement inspiration, and edit the selected experience and skills. Quick Part-Time emphasizes transferable experience and saved availability. Check the actual PDF preview and export a checked copy to a location of your choice. Previous checked files remain available for recovery. Letter uses the original fixed layout; A4 and a two-page limit are optional. Interests are included from the source profile.
+Open an opportunity in the resume workspace or paste a posting. Adjust ranked priorities, choose verified wording, source-based rewriting or hypothetical achievement inspiration, and edit the selected experience and skills. Quick Part-Time emphasizes transferable experience and saved availability. Check the actual PDF preview and export a checked copy to a location of your choice. Previous checked files remain available for recovery. Letter uses the original fixed layout; A4 and a two-page limit are optional. Interests are included from the source profile.
 
 The optional local model chooser inspects CPU, memory, graphics and free disk space. It compares pinned Qwen and Ministral GGUF models and provides a local calibration test. Model downloads are opt-in, resumable and checked against published SHA-256 hashes. Managed inference uses a private loopback llama.cpp process with memory and time limits. An explicitly tested user-owned compatible endpoint is also available for manual writing. Offline writing is available throughout.
 

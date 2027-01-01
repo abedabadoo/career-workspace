@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Career Workspace Companion",
-  "version": "0.0.8",
-  "description": "Capture the active job posting and manually track an application in the local Career Workspace.",
+  "name": "RoleTenon Companion",
+  "version": "0.0.9",
+  "description": "Capture the active job posting and manually track an application in the local RoleTenon.",
   "permissions": ["activeTab", "scripting", "storage"],
   "host_permissions": ["http://127.0.0.1/*"],
   "action": {"default_popup": "popup.html"}

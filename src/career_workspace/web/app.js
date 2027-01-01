@@ -753,7 +753,7 @@ async function refresh(forceForms = false) {
     const known = new Set(previous.jobs.map((job) => job.id));
     const found = state.jobs.filter((job) => job.state === "opportunity" && !known.has(job.id)).length;
     if (found) {
-      try { new Notification("Career Workspace", {body: `${found} new opportunit${found === 1 ? "y" : "ies"} available.`}); }
+      try { new Notification("RoleTenon", {body: `${found} new opportunit${found === 1 ? "y" : "ies"} available.`}); }
       catch (_) { /* The browser may decline notifications while the dashboard is open. */ }
     }
   }

@@ -28,6 +28,11 @@ a { color: var(--accent); text-underline-offset: 3px; }
 .sidebar { min-width: 0; position: sticky; top: 0; height: 100vh; background: var(--side); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 22px 13px; gap: 26px; }
 .brand { display: flex; align-items: center; gap: 10px; padding: 0 3px; min-height: 46px; position: relative; }
 .brand-mark { flex: 0 0 40px; width: 40px; height: 40px; border-radius: 10px; background: var(--accent); color: var(--accent-text); display: grid; place-items: center; font-size: 22px; font-weight: 800; }
+.brand-joint { width: 62%; height: 62%; position: relative; }
+.brand-joint::before, .brand-joint::after { position: absolute; inset: 0; content: ""; }
+.brand-joint::before { background: #132b35; clip-path: polygon(0 0, 43% 0, 43% 36%, 68% 36%, 68% 64%, 43% 64%, 43% 100%, 0 100%); }
+.brand-joint::after { background: #f3fbfb; clip-path: polygon(100% 0, 52% 0, 52% 27%, 77% 27%, 77% 73%, 52% 73%, 52% 100%, 100% 100%); }
+
 .brand-copy { min-width: 0; flex: 1; }
 .brand-copy strong { font-size: 15px; line-height: 1.3; display: block; }
 .brand-copy small { margin-top: 4px; font-size: 9px; letter-spacing: 1px; color: var(--muted); display: block; }

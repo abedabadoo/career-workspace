@@ -2,11 +2,11 @@
 
 ## Cover letters and portability
 
-Open a permitted posting and choose Cover letter, or use the same action in ResumeForge. Review the proposed draft, edit the wording, refresh the PDF preview and confirm it before saving. The letter can be generated from a sparse profile and requires no previously saved resume. An installed local model can optionally rewrite the letter using the applicant's instructions and supplied company context. Previously saved letters can be reopened for editing.
+Open a permitted posting and choose Cover letter, or use the same action in the resume workspace. Review the proposed draft, edit the wording, refresh the PDF preview and confirm it before saving. The letter can be generated from a sparse profile and requires no previously saved resume. An installed local model can optionally rewrite the letter using the applicant's instructions and supplied company context. Previously saved letters can be reopened for editing.
 
 In Settings, select the archive sections to export or restore. Choose an optional password to encrypt the whole archive using AES-256-GCM with a scrypt-derived key. Document archives include checked PDFs and their related posting data and drafts. Confirm before restoring profile or preferences. A restored draft can be previewed again.
 
-Use Export profile JSON in Settings for a profile-only file. In Profile, choose a JSON export from Career Workspace, JobPilot or ResumeForge, review the imported fields, and save when ready. The import does not inspect other installed applications or their local folders. Unassigned legacy evidence is displayed for review instead of being attributed to an employer automatically.
+Use Export profile JSON in Settings for a profile-only file. In Profile, choose a JSON export from RoleTenon, JobPilot or ResumeForge, review the imported fields, and save when ready. The import does not inspect other installed applications or their local folders. Unassigned legacy evidence is displayed for review instead of being attributed to an employer automatically.
 
 For application synchronization, configure the same privately synchronized folder on each computer, using the appropriate local path. Each device retains its own workspace and writes application-state events to a dedicated directory. Enable automatic checks or select Sync now. You may offer a profile or search preferences; the receiving device lists differences for explicit replacement. Use archives for checked PDFs and document drafts.
 

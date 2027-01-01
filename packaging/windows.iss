@@ -1,21 +1,21 @@
 #ifndef AppVersion
-  #define AppVersion "0.0.8"
+  #define AppVersion "0.0.9"
 #endif
 #ifndef OutputName
-  #define OutputName "CareerWorkspace-setup"
+  #define OutputName "RoleTenon-setup"
 #endif
 #ifndef AppNumericVersion
-  #define AppNumericVersion "0.0.8"
+  #define AppNumericVersion "0.0.9"
 #endif
 [Setup]
 AppId={{69F579AC-249D-47FC-86B9-CEAE8C881E66}
-AppName=Career Workspace
+AppName=RoleTenon
 AppVersion={#AppVersion}
 VersionInfoVersion={#AppNumericVersion}
-VersionInfoProductName=Career Workspace
+VersionInfoProductName=RoleTenon
 VersionInfoProductVersion={#AppVersion}
 DefaultDirName={localappdata}\Programs\CareerWorkspacePublic
-DefaultGroupName=Career Workspace
+DefaultGroupName=RoleTenon
 OutputDir=..\dist
 OutputBaseFilename={#OutputName}
 PrivilegesRequired=lowest
@@ -24,10 +24,14 @@ ArchitecturesInstallIn64BitMode=x64compatible
 Compression=lzma2
 SolidCompression=yes
 CloseApplications=yes
+SetupIconFile=..\build\spec\RoleTenon.ico
 UninstallDisplayIcon={app}\CareerWorkspace.exe
 [Files]
 Source: "..\dist\CareerWorkspace\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 [Icons]
-Name: "{group}\Career Workspace"; Filename: "{app}\CareerWorkspace.exe"
+Name: "{group}\RoleTenon"; Filename: "{app}\CareerWorkspace.exe"
+[InstallDelete]
+Type: files; Name: "{group}\Career Workspace.lnk"
+Type: files; Name: "{userprograms}\Career Workspace\Career Workspace.lnk"
 [Run]
-Filename: "{app}\CareerWorkspace.exe"; Description: "Open Career Workspace"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\CareerWorkspace.exe"; Description: "Open RoleTenon"; Flags: nowait postinstall skipifsilent

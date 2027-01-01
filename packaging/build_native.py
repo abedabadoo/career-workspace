@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import plistlib
 import shutil
 import subprocess
 import sys
@@ -14,6 +15,7 @@ import sys
 from career_workspace import VERSION, EDITION
 from career_workspace.hardware import architecture
 from career_core.workspace import SCHEMA
+from brand_icon import build_icon
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "dist"
@@ -32,7 +34,7 @@ def release_metadata():
 
 def artifact_prefix(metadata):
     platform_label = "windows" if metadata["system"] == "Windows" else "macos"
-    return f"CareerWorkspace-{metadata['version']}-{platform_label}-{metadata['architecture']}"
+    return f"RoleTenon-{metadata['version']}-{platform_label}-{metadata['architecture']}"
 
 
 def frozen_bundle(metadata):
@@ -96,8 +98,9 @@ def build_bundle(metadata):
     spec_directory = METADATA.parent / "spec"
     spec_directory.mkdir(exist_ok=True)
     METADATA.write_text(json.dumps(metadata), encoding="utf-8")
+    icon = build_icon(spec_directory, system)
     args = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onedir", "--windowed", "--specpath", str(spec_directory),
-            "--name", "CareerWorkspace", "--paths", str(ROOT / "src"),
+            "--name", "CareerWorkspace", "--icon", str(icon), "--paths", str(ROOT / "src"),
             "--collect-data", "career_workspace", "--collect-data", "resume_engine", "--collect-data", "webview",
             "--collect-submodules", "uvicorn", "--collect-submodules", "webview.platforms",
             "--collect-submodules", "keyring.backends", "--collect-all", "pypdfium2",
@@ -110,8 +113,8 @@ def build_bundle(metadata):
             f"VSVersionInfo(ffi=FixedFileInfo(filevers={numbers!r}, prodvers={numbers!r}, "
             "mask=0x3f, flags=0, OS=0x40004, fileType=1, subtype=0, date=(0, 0)), "
             "kids=[StringFileInfo([StringTable('040904B0', ["
-            f"StringStruct('ProductName', 'Career Workspace'), StringStruct('ProductVersion', '{VERSION}'), "
-            f"StringStruct('FileVersion', '{VERSION}'), StringStruct('FileDescription', 'Career Workspace'), "
+            f"StringStruct('ProductName', 'RoleTenon'), StringStruct('ProductVersion', '{VERSION}'), "
+            f"StringStruct('FileVersion', '{VERSION}'), StringStruct('FileDescription', 'RoleTenon'), "
             "StringStruct('OriginalFilename', 'CareerWorkspace.exe')])]), VarFileInfo([VarStruct('Translation', [1033, 1200])])])",
             encoding="utf-8")
         args += ["--version-file", str(version_info)]
@@ -128,6 +131,19 @@ def build_bundle(metadata):
         if os.environ.get("CW_WINDOWS_CERT_THUMBPRINT"):
             subprocess.run(["signtool.exe", "sign", "/sha1", os.environ["CW_WINDOWS_CERT_THUMBPRINT"],
                             "/fd", "SHA256", "/tr", "https://timestamp.digicert.com", "/td", "SHA256", str(bundle / "CareerWorkspace.exe")], check=True)
+    else:
+        bundle = frozen_bundle(metadata)
+        plist = bundle / "Contents" / "Info.plist"
+        with plist.open("rb") as stream:
+            info = plistlib.load(stream)
+        info.update(CFBundleDisplayName="RoleTenon", CFBundleName="RoleTenon",
+                    CFBundleShortVersionString=VERSION, CFBundleVersion=VERSION)
+        with plist.open("wb") as stream:
+            plistlib.dump(info, stream, sort_keys=False)
+        identity = os.environ.get("CW_CODESIGN_IDENTITY")
+        signing_options = ["--options", "runtime", "--timestamp"] if identity else []
+        subprocess.run(["codesign", "--force", *signing_options, "--sign", identity or "-", str(bundle)], check=True)
+        subprocess.run(["codesign", "--verify", "--deep", "--strict", str(bundle)], check=True)
 
 
 def package_bundle(metadata, require_trusted):
@@ -175,7 +191,7 @@ def package_bundle(metadata, require_trusted):
             shutil.copy2(ROOT / notice, distribution / notice)
         subprocess.run(["ditto", str(bundle), str(distribution / bundle.name)], check=True)
         artifact = OUTPUT / (prefix + ".dmg")
-        subprocess.run(["hdiutil", "create", "-ov", "-volname", "Career Workspace", "-srcfolder", str(distribution),
+        subprocess.run(["hdiutil", "create", "-ov", "-volname", "RoleTenon", "-srcfolder", str(distribution),
                         "-format", "UDZO", str(artifact)], check=True)
         if identity:
             subprocess.run(["codesign", "--force", "--timestamp", "--sign", identity, str(artifact)], check=True)

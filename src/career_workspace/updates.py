@@ -57,7 +57,7 @@ def verified_manifest(raw, signature, *, current=VERSION, channel="stable", syst
             if item["url"] != expected or Path(item["filename"]).name != item["filename"]:
                 continue
             suffix = f"windows-{arch}-setup.exe" if system == "Windows" else f"macos-{arch}.dmg"
-            if item["filename"] != f"CareerWorkspace-{data['version']}-{suffix}":
+            if item["filename"] != f"RoleTenon-{data['version']}-{suffix}":
                 continue
             suitable.append(item | {"version": data["version"], "tag": data["tag"], "schema": data["schema"], "build": data["build"]})
         if len(suitable) > 1:
@@ -236,7 +236,7 @@ class Updater:
                 raise WorkspaceError("The upgrade checkpoint is damaged or requires a newer application.")
             names = {row[0] for row in source.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             if not {"jobs", "documents", "settings"} <= names:
-                raise WorkspaceError("The checkpoint does not contain a Career Workspace database.")
+                raise WorkspaceError("The checkpoint does not contain a RoleTenon database.")
             retained = self.checkpoint({"version": "recovery"})
             with self.workspace.connection() as target:
                 source.backup(target)

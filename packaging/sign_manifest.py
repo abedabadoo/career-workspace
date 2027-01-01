@@ -33,7 +33,7 @@ def assemble(version, tag, directory, build):
         platform = (data["system"], data["architecture"])
         if platform not in PLATFORMS or platform in assets:
             raise ValueError("Unexpected or duplicate native platform receipt.")
-        filename = f"CareerWorkspace-{version}-{PLATFORMS[platform]}"
+        filename = f"RoleTenon-{version}-{PLATFORMS[platform]}"
         matches = [item for item in data["artifacts"] if item["filename"] == filename]
         if len(matches) != 1 or matches[0].get("native_signed") is not True:
             raise ValueError("Missing trusted native installer.")
