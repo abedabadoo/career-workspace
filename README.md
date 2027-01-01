@@ -4,13 +4,13 @@ Career Workspace is the working name of an independent, local-first open-source 
 
 ## Development status
 
-Development build 0.0.7 includes an isolated local workspace, resumable onboarding, reviewed PDF/DOCX and profile JSON import, local application tracking, job qualification assessment and an editable ResumeForge workflow. The application starts with an empty profile.
+Development build 0.0.8 includes an isolated local workspace, resumable onboarding, reviewed PDF/DOCX and profile JSON import, local application tracking, job qualification assessment and an editable ResumeForge workflow. The application starts with an empty profile.
 
 Configure employer boards in Settings, or choose from the technology starter catalog. Start a single search or enable background monitoring. Greenhouse, Lever (including Europe), and Ashby are supported through their published job feeds. The app records source outcomes, applies local job preferences, and preserves posting dates when they can be established. Each reviewed posting shows qualifications, supporting profile evidence and gaps. Posting recency affects opportunity order independently of qualification fit.
 
 Open an opportunity in ResumeForge or paste a posting. Adjust ranked priorities, choose verified wording, source-based rewriting or hypothetical achievement inspiration, and edit the selected experience and skills. Quick Part-Time emphasizes transferable experience and saved availability. Check the actual PDF preview and export a checked copy to a location of your choice. Previous checked files remain available for recovery. Letter uses the original fixed layout; A4 and a two-page limit are optional. Interests are included from the source profile.
 
-The optional local model chooser inspects CPU, memory, graphics and free disk space. It compares pinned Qwen and Ministral GGUF models and provides a local calibration test. Model downloads are opt-in, resumable and checked against published SHA-256 hashes. Inference uses a private loopback llama.cpp process with memory and time limits. Offline writing is available throughout.
+The optional local model chooser inspects CPU, memory, graphics and free disk space. It compares pinned Qwen and Ministral GGUF models and provides a local calibration test. Model downloads are opt-in, resumable and checked against published SHA-256 hashes. Managed inference uses a private loopback llama.cpp process with memory and time limits. An explicitly tested user-owned compatible endpoint is also available for manual writing. Offline writing is available throughout.
 
 Cover letters are prepared manually from a saved opportunity or the resume editor. Settings include selective password-encrypted archives, private-folder application synchronization, EML import, advanced read-only mailbox connections using a registered desktop OAuth client, and Chrome companion pairing. Native development packaging targets Windows x64, Intel macOS and Apple Silicon. A signed stable installer and provider-approved public mailbox client remain release requirements.
 
@@ -36,7 +36,7 @@ The first launch creates an independent application-data directory. Use the data
 
 ## Privacy
 
-Applicant information is stored on the user's device. Search requests read only explicitly selected public employer boards, with monitoring controlled in the workspace. Qualification analysis and optional model inference take place locally. Explicit model downloads contact the published model and runtime hosts. The application has no analytics, account system, remote control or automatic submission. The record backup contains profile, preferences and application records. Store these exports and saved PDFs securely.
+Applicant information is stored on the user's device. Search requests read only explicitly selected public employer boards, with monitoring controlled in the workspace. Qualification analysis and managed model inference take place locally. A separately configured user-owned writing endpoint receives selected material only for manual writing requests. Explicit model downloads contact the published model and runtime hosts. The application has no analytics, account system, remote control or automatic submission. The record backup contains profile, preferences and application records. Store these exports and saved PDFs securely.
 
 ## Development checks
 

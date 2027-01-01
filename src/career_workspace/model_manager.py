@@ -4,6 +4,7 @@ from __future__ import annotations
 from concurrent.futures import CancelledError
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from hashlib import sha256
 from pathlib import Path
 import threading
 import time
@@ -20,11 +21,12 @@ from .model_catalog import catalog, hardware_key, recommend_models, runtime_opti
 from .model_downloads import DownloadError, download_asset, verified_file
 from .model_runtime import InferenceMetrics, LocalRuntime, RuntimeErrorLocal, install_runtime, runtime_installed, verified_runtime
 from .model_writer import CALIBRATION_CASES, calibration_messages, grade_calibration, output_schema, resume_messages, validated_proposals
+from .user_endpoint import UserEndpoint
 
 
 class ModelSelection(LocalModel):
     model_id: str = Field(default="none", pattern=r"^[a-z0-9-]+$", max_length=80)
-    backend: Literal["cpu", "vulkan", "metal"] = "cpu"
+    backend: Literal["cpu", "vulkan", "metal", "endpoint"] = "cpu"
 
 
 @dataclass
@@ -56,6 +58,7 @@ class ModelManager:
         self.lock = threading.RLock()
         self.inference_lock = threading.Lock()
         self.runtime = LocalRuntime()
+        self.endpoint = UserEndpoint(workspace)
         self.task: ModelTask | None = None
         self.thread: threading.Thread | None = None
         self.stopping = threading.Event()
@@ -68,6 +71,10 @@ class ModelManager:
 
     def model_id(self) -> str:
         selected = self.preference()
+        if selected.backend == "endpoint":
+            config = self.endpoint.status()
+            if config:
+                return "endpoint:" + sha256((config["url"] + "\n" + config["model"]).encode()).hexdigest()[:20]
         return f"{selected.model_id}:{selected.backend}" if selected.model_id != "none" else "none"
 
     def _directory(self, group: str, identity: str) -> Path:
@@ -122,6 +129,7 @@ class ModelManager:
         with self.lock:
             task = self.task.public() if self.task else None
         return data | {"hardware": snapshot, "selection": self.preference().model_dump(), "task": task,
+                       "endpoint": self.endpoint.status(),
                        "runtime_loaded": bool(self.runtime.identity), "installed_runtimes": runtimes}
 
     def _option(self, selection, *, force=False):
@@ -137,7 +145,10 @@ class ModelManager:
         return model, option, snapshot
 
     def select(self, selection: ModelSelection):
-        if selection.model_id != "none":
+        if selection.backend == "endpoint":
+            if selection.model_id != "user-endpoint" or not self.endpoint.status():
+                raise WorkspaceError("Test the user-owned endpoint before selecting it.")
+        elif selection.model_id != "none":
             model, option, _ = self._option(selection)
             if not model["installed"] or not runtime_installed(self._runtime_path(self.assets[option["runtime_id"]]), self.assets[option["runtime_id"]]):
                 raise WorkspaceError("Download and verify the model and its runtime before selecting it.")
@@ -148,6 +159,37 @@ class ModelManager:
             finally:
                 self.inference_lock.release()
         return selection
+
+    def configure_endpoint(self, body):
+        with self.lock:
+            if self.task and self.task.status == "running":
+                raise RevisionConflict("Finish the current model operation before changing its endpoint.")
+        if not self.inference_lock.acquire(blocking=False):
+            raise RevisionConflict("Finish the current writing task before changing its endpoint.")
+        try:
+            try:
+                result = self.endpoint.configure(body)
+            except RuntimeErrorLocal as exc:
+                raise WorkspaceError(str(exc)) from exc
+            self.runtime.close()
+            self.workspace.save_setting("model_selection", ModelSelection(model_id="user-endpoint", backend="endpoint").model_dump())
+            return result
+        finally:
+            self.inference_lock.release()
+
+    def disconnect_endpoint(self):
+        with self.lock:
+            if self.task and self.task.status == "running":
+                raise RevisionConflict("Finish the current model operation before disconnecting its endpoint.")
+        if not self.inference_lock.acquire(blocking=False):
+            raise RevisionConflict("Finish the current writing task before disconnecting its endpoint.")
+        try:
+            result = self.endpoint.disconnect()
+            if self.preference().backend == "endpoint":
+                self.workspace.save_setting("model_selection", ModelSelection().model_dump())
+            return result
+        finally:
+            self.inference_lock.release()
 
     def _launch(self, selection: ModelSelection, operation: str, action):
         self._model(selection.model_id)
@@ -292,6 +334,14 @@ class ModelManager:
         return path
 
     def _run(self, selection, messages, cancelled, progress, *, max_tokens=850, allow_fallback=True, automatic=False, schema=None):
+        if selection.backend == "endpoint":
+            if automatic:
+                raise RuntimeErrorLocal("Automatic drafts use local offline writing when an external endpoint is selected.")
+            with self._inference(cancelled, automatic):
+                combined = lambda: cancelled() or self.stopping.is_set()
+                progress("Writing with your configured endpoint", .4)
+                return self.endpoint.run(messages, max_tokens=max_tokens, cancelled=combined,
+                                         progress=lambda count: progress("Writing with your configured endpoint", min(.69, .4 + count / max_tokens * .29)))
         model = self._model(selection.model_id)
         with self._inference(cancelled, automatic):
             combined = lambda: cancelled() or self.stopping.is_set()
@@ -340,14 +390,14 @@ class ModelManager:
 
     def writer_provider(self, automatic=False, progress=lambda message, fraction: None):
         selection = self.preference()
-        if selection.model_id == "none":
+        if selection.model_id == "none" or (automatic and selection.backend == "endpoint"):
             return None
 
         def writer(draft, evidence, matches, cancelled):
             data, measures = self._run(selection, resume_messages(draft, evidence, matches), cancelled, progress,
                                        max_tokens=650, automatic=automatic, schema=output_schema(draft.mode))
             proposals = validated_proposals(data, evidence, matches, draft.mode)
-            return proposals, f"{selection.model_id}:{measures['backend']}"
+            return proposals, "User-owned endpoint" if selection.backend == "endpoint" else f"{selection.model_id}:{measures['backend']}"
 
         return writer
 

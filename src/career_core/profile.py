@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from typing import Literal
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -102,6 +103,13 @@ class SearchPreferences(LocalModel):
     country: str = Field(default="US", max_length=20)
     include_remote: bool = True
     open_to_relocation: bool = False
+    workplace_preference: Literal["any", "remote", "hybrid", "on-site"] = "any"
+    employment_preference: Literal["any", "full_time", "part_time", "contract", "internship"] = "any"
+    commute_locations: list[str] = Field(default_factory=list, max_length=15)
+    minimum_annual_usd: int | None = Field(default=None, ge=1, le=2000000)
+    maximum_required_years: int | None = Field(default=None, ge=0, le=60)
+    requires_sponsorship: bool = False
+    desktop_notifications: bool = False
     minimum_fit: int = Field(default=40, ge=0, le=100)
     greenhouse_boards: list[str] = Field(default_factory=list, max_length=20)
     lever_boards: list[str] = Field(default_factory=list, max_length=20)
@@ -109,6 +117,13 @@ class SearchPreferences(LocalModel):
     ashby_boards: list[str] = Field(default_factory=list, max_length=20)
     monitoring_enabled: bool = False
     search_interval_minutes: int = Field(default=30, ge=10, le=1440)
+
+    @field_validator("commute_locations")
+    @classmethod
+    def valid_commute_locations(cls, locations):
+        if any(len(location) > 150 for location in locations):
+            raise ValueError("A commute location is too long.")
+        return list(dict.fromkeys(location.strip() for location in locations if location.strip()))
 
     @field_validator("greenhouse_boards", "lever_boards", "lever_eu_boards", "ashby_boards")
     @classmethod

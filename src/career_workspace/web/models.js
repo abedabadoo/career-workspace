@@ -2,6 +2,7 @@
 
 let localModels = null;
 let modelPoll = null;
+let endpointDirty = false;
 const modelBackends = new Map();
 const backendNames = { cpu: "CPU", metal: "Apple Metal", vulkan: "Vulkan GPU" };
 const tierNames = { lightweight: "Lightweight", balanced: "Balanced", quality: "Higher capacity" };
@@ -20,7 +21,7 @@ function modelAction(action) {
 
 async function updateModelSelection(model, backend) {
   await request("/api/models/selection", { method: "PUT", data: { model_id: model, backend } });
-  notify(model === "none" ? "Offline writing selected." : "Local writing model selected.");
+  notify(model === "none" ? "Offline writing selected." : model === "user-endpoint" ? "Your configured writing endpoint is selected." : "Local writing model selected.");
 }
 
 function modelJobControls(task) {
@@ -147,8 +148,46 @@ function renderModels() {
     if (id === "settingsModels" && localModels.runtime_loaded) container.append(button("Unload model from memory", modelAction(() => request("/api/models/unload", { method: "POST" })), "secondary"));
     const grid = node("div", null, "model-grid");
     for (const model of localModels.models) grid.append(modelCard(model, busy));
-    container.append(grid, node("p", "Speeds are generation-only estimates unless calibrated. Model loading, reading the posting and checking the PDF also take time. GPU installations include a small CPU fallback runtime when available. All writing runs locally.", "muted small model-footnote"));
+    container.append(grid, node("p", "Speeds are generation-only estimates unless calibrated. Model loading, reading the posting and checking the PDF also take time. Managed models run on this device.", "muted small model-footnote"));
   }
+  renderEndpoint();
+}
+
+function renderEndpoint() {
+  const endpoint = localModels.endpoint;
+  const active = localModels.selection.backend === "endpoint";
+  const busy = localModels.task?.status === "running";
+  if (!endpointDirty) {
+    $("endpointUrl").value = endpoint?.url || "";
+    $("endpointModel").value = endpoint?.model || "";
+  }
+  $("endpointStatus").textContent = active ? "Your tested endpoint is selected for manual writing." :
+    endpoint ? "A tested endpoint is saved. Select it to use it." : "No user-owned endpoint is configured.";
+  $("endpointTest").disabled = busy;
+  $("endpointUse").disabled = busy || !endpoint || active;
+  $("endpointDisconnect").disabled = busy || !endpoint;
+}
+
+function bindModelEndpoint() {
+  for (const id of ["endpointUrl", "endpointModel", "endpointKey"]) {
+    $(id).addEventListener("input", () => { endpointDirty = true; });
+  }
+  $("endpointTest").addEventListener("click", (event) => clicked(event.currentTarget, async () => {
+    $("endpointStatus").textContent = "Testing with a fictional prompt…";
+    await request("/api/models/endpoint", {method:"POST", data:{
+      url:$("endpointUrl").value.trim(), model:$("endpointModel").value.trim(), api_key:$("endpointKey").value
+    }});
+    $("endpointKey").value = "";
+    endpointDirty = false;
+    await loadModels(false);
+    notify("Endpoint verified and selected for manual writing.");
+  }));
+  $("endpointUse").addEventListener("click", modelAction(() => updateModelSelection("user-endpoint", "endpoint")));
+  $("endpointDisconnect").addEventListener("click", modelAction(async () => {
+    await request("/api/models/endpoint", {method:"DELETE"});
+    $("endpointKey").value = "";
+    endpointDirty = false;
+  }));
 }
 
 async function loadModels(inspect = false) {

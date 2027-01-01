@@ -230,8 +230,15 @@ function fillPreferences(preferences) {
   form.elements.country.value = preferences.country || "";
   form.elements.include_remote.checked = preferences.include_remote;
   form.elements.open_to_relocation.checked = preferences.open_to_relocation;
+  form.elements.workplace_preference.value = preferences.workplace_preference;
+  form.elements.employment_preference.value = preferences.employment_preference;
+  form.elements.minimum_annual_usd.value = preferences.minimum_annual_usd ?? "";
+  form.elements.maximum_required_years.value = preferences.maximum_required_years ?? "";
+  form.elements.commute_locations.value = preferences.commute_locations.join("\n");
+  form.elements.requires_sponsorship.checked = preferences.requires_sponsorship;
   form.elements.search_interval_minutes.value = preferences.search_interval_minutes;
   form.elements.minimum_fit.value = preferences.minimum_fit;
+  form.elements.desktop_notifications.checked = preferences.desktop_notifications;
   for (const provider of ["greenhouse", "lever", "lever_eu", "ashby"]) {
     const name = provider + "_boards";
     form.elements[name].value = preferences[name].join("\n");
@@ -241,13 +248,28 @@ function fillPreferences(preferences) {
 
 async function savePreferences() {
   const form = $("preferencesForm");
+  if (form.elements.desktop_notifications.checked) {
+    try {
+      if (!("Notification" in window) || (Notification.permission !== "granted" && await Notification.requestPermission() !== "granted")) {
+        form.elements.desktop_notifications.checked = false;
+        notify("Desktop notification permission is unavailable. New roles will still appear in the workspace.");
+      }
+    } catch (_) {
+      form.elements.desktop_notifications.checked = false;
+    }
+  }
   await request("/api/preferences", { method: "PUT", data: {
     target_titles: lines(form.elements.target_titles.value),
     location: form.elements.location.value.trim(), country: form.elements.country.value.trim(),
     include_remote: form.elements.include_remote.checked, open_to_relocation: form.elements.open_to_relocation.checked,
+    workplace_preference: form.elements.workplace_preference.value, employment_preference: form.elements.employment_preference.value,
+    minimum_annual_usd: form.elements.minimum_annual_usd.value ? Number(form.elements.minimum_annual_usd.value) : null,
+    maximum_required_years: form.elements.maximum_required_years.value ? Number(form.elements.maximum_required_years.value) : null,
+    commute_locations: lines(form.elements.commute_locations.value), requires_sponsorship: form.elements.requires_sponsorship.checked,
     greenhouse_boards: lines(form.elements.greenhouse_boards.value), lever_boards: lines(form.elements.lever_boards.value),
     lever_eu_boards: lines(form.elements.lever_eu_boards.value), ashby_boards: lines(form.elements.ashby_boards.value),
     search_interval_minutes: Number(form.elements.search_interval_minutes.value), minimum_fit: Number(form.elements.minimum_fit.value),
+    desktop_notifications: form.elements.desktop_notifications.checked,
     monitoring_enabled: state.search.monitoring_enabled,
   } });
   preferencesDirty = false;
@@ -726,6 +748,15 @@ async function refresh(forceForms = false) {
   if (sequence !== refreshSequence) return;
   const previous = state;
   state = next;
+  if (previous && state.preferences.desktop_notifications && state.search.generation !== previous.search.generation &&
+      "Notification" in window && Notification.permission === "granted") {
+    const known = new Set(previous.jobs.map((job) => job.id));
+    const found = state.jobs.filter((job) => job.state === "opportunity" && !known.has(job.id)).length;
+    if (found) {
+      try { new Notification("Career Workspace", {body: `${found} new opportunit${found === 1 ? "y" : "ies"} available.`}); }
+      catch (_) { /* The browser may decline notifications while the dashboard is open. */ }
+    }
+  }
   $("sidebarName").textContent = state.profile.name || "Your profile";
   if (forceForms || (!profileDirty && previous?.revision !== state.revision)) fillProfile(state.profile);
   if (forceForms || (!preferencesDirty && JSON.stringify(previous?.preferences) !== JSON.stringify(state.preferences))) fillPreferences(state.preferences);
@@ -803,6 +834,7 @@ function bindActions() {
   bindCover();
   bindPortability();
   bindMail();
+  bindModelEndpoint();
   $("refreshHardware").addEventListener("click", (event) => clicked(event.currentTarget, loadHardware));
   $("backupFile").addEventListener("change", () => { backupText = ""; $("restoreBackup").hidden = true; $("backupStatus").textContent = ""; });
   $("previewBackup").addEventListener("click", (event) => clicked(event.currentTarget, previewBackup));

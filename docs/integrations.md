@@ -18,6 +18,10 @@ The advanced mailbox connector requires a registered desktop client belonging to
 
 Provider guides: [Google desktop OAuth](https://developers.google.com/identity/protocols/oauth2/native-app), [Google Gmail scope verification](https://developers.google.com/workspace/gmail/api/auth/scopes), [Microsoft public-client registration](https://learn.microsoft.com/en-us/entra/identity-platform/scenario-desktop-app-registration).
 
+## User-owned writing endpoint
+
+Under Settings, open the advanced model endpoint section to enter the OpenAI-compatible API base URL ending in /v1, its model identifier, and an optional API key. Loopback addresses may use HTTP; other hosts require HTTPS. Testing sends a fictional prompt and requires a usable structured response before selecting the endpoint. Manual resume and cover letter drafting sends only the job and evidence material needed for the requested writing operation, as described in the interface. Automatic drafts use offline writing when this endpoint is selected. Use the local model or offline writing choices at any time, or disconnect the endpoint to remove its saved credential.
+
 ## Chrome companion
 
 For development, open Chrome Extensions, enable Developer mode and load the repository's extension directory unpacked. Create a pairing code from desktop Settings. Enter the shown loopback address and code into the popup within five minutes. Read the active tab, review the extracted details and choose Save opportunity or Mark applied. Revoke pairing in the desktop application at any time.

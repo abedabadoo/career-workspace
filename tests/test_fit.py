@@ -19,6 +19,22 @@ def test_general_cloud_infrastructure_title_with_concrete_cloud_evidence():
     assert any(match.requirement.label == "Cloud infrastructure" and match.status == "supported" for match in fit.matches)
 
 
+def test_optional_preferences_exclude_only_explicit_conflicts():
+    person = ApplicantProfile(name="Fictional applicant", skills=["SQL", "Python"],
+        roles=[ExperienceRole(title="Data Analyst", company="Example Company", dates="2022 - 2026",
+                              bullets=[EvidenceBullet(text="Built SQL reports using Python.")])])
+    job = JobPosting(company="Example Employer", title="Data Analyst", url="https://example.invalid/jobs/data",
+                     location="Remote - United States", workplace_type="remote",
+                     description="Required qualifications:\n- SQL and Python.\n- 4 years of relevant experience.\nEmployment type: Full time\nAnnual salary: $60,000 - $80,000\nNo visa sponsorship.")
+    prefs = SearchPreferences(workplace_preference="remote", employment_preference="part_time",
+                              minimum_annual_usd=90000, maximum_required_years=3, requires_sponsorship=True)
+    result = assess_fit(person, job, prefs, now=NOW)
+    assert result.eligibility == "excluded" and result.score < 80
+    assert all(any(word in reason for reason in result.reasons) for word in ("salary", "sponsorship", "employment type", "experience"))
+    unclear = job.model_copy(update={"description": "Required qualifications:\n- SQL and Python."})
+    assert assess_fit(person, unclear, prefs, now=NOW).eligibility == "review"
+
+
 def applicant():
     return ApplicantProfile(
         name="Riley Morgan",

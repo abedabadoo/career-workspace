@@ -186,9 +186,13 @@ def location_compatibility(job: JobPosting, preferences: SearchPreferences) -> t
             workplace = "hybrid"
         elif re.search(r"\bremote\b|\bwork from home\b", location, re.I):
             workplace = "remote"
+        elif re.search(r"\bon[- ]?site\b|\bin[- ]person\b", location, re.I):
+            workplace = "on-site"
     remote = workplace == "remote"
-    if remote and not preferences.include_remote:
+    if remote and not preferences.include_remote and preferences.workplace_preference != "remote":
         return "excluded", "Your search preferences exclude fully remote jobs."
+    if preferences.workplace_preference != "any" and workplace != "unspecified" and workplace != preferences.workplace_preference:
+        return "excluded", "The posting's stated workplace arrangement differs from your selected preference."
 
     explicit_location = _countries(location, include_regions=False)
     countries = _countries(location)
@@ -214,9 +218,62 @@ def location_compatibility(job: JobPosting, preferences: SearchPreferences) -> t
         return "review", "Remote location is listed, but the permitted work country is unspecified."
     if not location and not countries:
         return "review", "The posting does not identify a work location."
-    if not remote and preferences.location and not preferences.open_to_relocation:
-        city = preferences.location.split(",", 1)[0].strip().casefold()
-        if city and city not in location.casefold():
+    if not remote and (preferences.location or preferences.commute_locations) and not preferences.open_to_relocation:
+        cities = [value.split(",", 1)[0].strip().casefold() for value in [preferences.location, *preferences.commute_locations] if value.strip()]
+        if cities and not any(city in location.casefold() for city in cities):
             # City aliases and regional commutes are not reliably inferred.
             return "review", f"Confirm that the work location ({location}) is compatible with your preferred location."
+    if preferences.workplace_preference != "any" and workplace == "unspecified":
+        return "review", "The posting does not specify its workplace arrangement."
     return "eligible", "The listed location is compatible with your search preferences."
+
+
+_EMPLOYMENT_PATTERNS = {
+    "full_time": r"\bfull[- ]time\b", "part_time": r"\bpart[- ]time\b",
+    "contract": r"\b(?:contract|temporary|fixed[- ]term)\b", "internship": r"\b(?:internship|intern)\b",
+}
+
+
+def preference_checks(job: JobPosting, preferences: SearchPreferences, requirements):
+    """Only exclude when the posting states a conflict with an optional preference."""
+    findings = []
+    if preferences.employment_preference != "any":
+        stated = " ".join(line for line in job.description.splitlines() if re.match(
+            r"^\s*(?:[-*•]\s*)?(?:employment type|job type|schedule|position type|work schedule)\s*:", line, re.I))
+        stated += " ".join(re.findall(r"\(([^()]{1,40})\)", job.title))
+        kinds = {key for key, pattern in _EMPLOYMENT_PATTERNS.items() if re.search(pattern, stated, re.I)}
+        kinds.update(key for key in ("full_time", "part_time", "internship")
+                     if re.search(_EMPLOYMENT_PATTERNS[key], job.title, re.I))
+        if kinds and preferences.employment_preference not in kinds:
+            findings.append(("excluded", "The posting's stated employment type differs from your selected preference."))
+        elif not kinds:
+            findings.append(("review", "Confirm the employment type; the posting does not state it explicitly."))
+    if preferences.minimum_annual_usd is not None and _country_code(preferences.country) == "US":
+        ceilings = []
+        for line in job.description.splitlines():
+            if ("$" not in line or not re.search(r"\b(?:salary|annual|yearly|per year|base pay|base compensation)\b", line, re.I)
+                    or re.search(r"\b(?:hourly|per hour|/hr|weekly|monthly|CAD|AUD|NZD|SGD)\b", line, re.I)):
+                continue
+            amounts = [float(number.replace(",", "")) * (1000 if suffix else 1)
+                       for number, suffix in re.findall(r"\$([\d,]+(?:\.\d+)?)\s*([kK])?\b", line)]
+            annual = [amount for amount in amounts if 10000 <= amount <= 2000000]
+            if len(annual) >= 2 or (annual and re.search(r"\b(?:up to|maximum)\b", line, re.I)):
+                ceilings.append(max(annual))
+        if ceilings and max(ceilings) < preferences.minimum_annual_usd:
+            findings.append(("excluded", "The stated annual salary range is below your minimum preference."))
+        elif not ceilings:
+            findings.append(("review", "The posting does not identify a comparable annual salary range."))
+    if preferences.requires_sponsorship:
+        text = job.description
+        if re.search(r"\b(?:no (?:visa |employment )?sponsorship|without (?:visa |employment )?sponsorship|"
+                     r"(?:visa |employment )?sponsorship (?:is |will be )?not (?:available|provided|offered|supported)|"
+                     r"(?:cannot|will not|do not|does not|unable to) (?:provide |offer )?(?:visa sponsorship|sponsor))\b", text, re.I):
+            findings.append(("excluded", "The posting explicitly rules out the sponsorship you require."))
+        elif not re.search(r"\b(?:visa sponsorship (?:is )?available|(?:will|can) sponsor)\b", text, re.I):
+            findings.append(("review", "Confirm sponsorship availability with the employer."))
+    if preferences.maximum_required_years is not None:
+        minimums = [min(path.minimum_years for path in requirement.paths) for requirement in requirements
+                    if requirement.kind == "experience" and requirement.priority in {"core", "required"} and requirement.paths]
+        if minimums and max(minimums) > preferences.maximum_required_years:
+            findings.append(("excluded", "The posting's stated minimum experience exceeds your selected limit."))
+    return findings

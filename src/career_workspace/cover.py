@@ -172,7 +172,7 @@ class CoverStore:
             raise RevisionConflict("The cover letter changed. Reopen it before rewriting.")
         selected = manager.preference()
         if selected.model_id == "none":
-            raise WorkspaceError("Select an optional local writing model in Settings before requesting a rewrite.")
+            raise WorkspaceError("Select a writing model in Settings before requesting a rewrite.")
         reference = public_posting_url(edit.source_url) if edit.source_url else ""
         profile, revision = self.workspace.profile()
         evidence = []
@@ -190,7 +190,7 @@ class CoverStore:
             data, _ = manager._run(selected, prompt, lambda: False, lambda stage, progress: None, max_tokens=850,
                                   schema={"type":"object","required":["letter"],"additionalProperties":False,"properties":{"letter":{"type":"string"}}})
         except Exception as exc:
-            raise WorkspaceError("The local writing model could not finish this letter. Your current draft is still available.") from exc
+            raise WorkspaceError("The selected writing model could not finish this letter. Your current draft is still available.") from exc
         wording = data.get("letter")
         if not isinstance(wording, str) or len(wording.strip()) < 40 or len(wording) > 10000:
             raise WorkspaceError("The model did not return a usable letter. Your current draft is still available.")

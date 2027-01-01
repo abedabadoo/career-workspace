@@ -44,6 +44,7 @@ from .editor_engine import review_items
 from .editor_tasks import ResumeWorker, preview_image
 from .exports import export_pdf, export_records, open_document_folder, suggested_path
 from .model_manager import ModelManager, ModelSelection
+from .user_endpoint import EndpointConfig
 from .monitor import DiscoveryMonitor
 from .mail import MailService, parse_eml
 from .portability import FolderSync, archive_summary, export_archive, read_archive, restore_archive
@@ -371,6 +372,14 @@ def create_app(workspace: Workspace, origin: str, *, launch_token: str) -> FastA
     @app.put("/api/models/selection", dependencies=protected)
     def select_model(body: ModelSelection):
         return models.select(body)
+
+    @app.post("/api/models/endpoint", dependencies=protected)
+    def test_model_endpoint(body: EndpointConfig):
+        return models.configure_endpoint(body)
+
+    @app.delete("/api/models/endpoint", dependencies=protected)
+    def disconnect_model_endpoint():
+        return models.disconnect_endpoint()
 
     @app.post("/api/models/install", dependencies=protected)
     def install_model(body: ModelSelection):

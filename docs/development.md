@@ -4,12 +4,14 @@ This independent public workspace is the first implementation stage of a combine
 
 The product starts on loopback with its own workspace marker, process lock and random browser session. A directory already belonging to an unrelated application is rejected. The profile is always local and starts empty.
 
-Working functions in 0.0.7 include:
+Working functions in 0.0.8 include:
 
 - Manual profile review and PDF/DOCX/paste text or explicit profile JSON inspection, including legacy JobPilot and ResumeForge exports, separate skills, certifications, education and interests.
 - Versioned local application records, exact posting identity, alternate links, removal tombstones and posting-age cleanup.
 - Configured Greenhouse, Lever and Ashby boards, opt-in background monitoring, bounded requests, retry delays and grouped source outcomes. See the [Greenhouse Job Board API](https://docs.greenhouse.io/job-board.html), [Lever Postings API](https://github.com/lever/postings-api) and [Ashby public job posting API](https://developers.ashbyhq.com/docs/public-job-posting-api).
 - Local qualification scoring with source excerpts, education and experience pathways, occupational and work-country checks, and a separate recency-based recommendation order.
+- Optional work arrangement, employment type, commute locations, annual compensation, maximum required experience and sponsorship preferences. Explicit conflicts are excluded; absent posting information remains available for review.
+- An optional browser-supported desktop notification announces the count of new opportunities only after the user enables it and grants permission.
 - Job-targeted resume drafts with editable priorities, source statements, reviewed rewrites and explicitly hypothetical examples; Quick Part-Time uses transferable evidence and saved availability. Automatic draft preparation is optional and respects local resource settings.
 - Actual PDF previews, the original fixed US Letter geometry, optional A4 and two-page output, immutable checked versions, native file selection and recoverable exports.
 - Local model inspection, comparison, managed downloads, calibration and a single private inference process. Offline writing remains available.

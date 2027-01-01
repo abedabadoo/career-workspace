@@ -9,7 +9,7 @@ from typing import Literal
 
 from pydantic import Field
 
-from .fit_context import combined_months, employment_interval, location_compatibility, occupation_conflict, role_relation
+from .fit_context import combined_months, employment_interval, location_compatibility, occupation_conflict, role_relation, preference_checks
 from .postings import JobPosting, utc_now
 from .priorities import literal_pattern
 from .profile import ApplicantProfile, ExperienceRole, LocalModel, SearchPreferences
@@ -314,6 +314,10 @@ def assess_fit(profile: ApplicantProfile, job: JobPosting, preferences: SearchPr
     if conflict:
         reasons.append("The primary occupation in the job title is outside the selected career field.")
     eligibility = "excluded" if conflict or location_status == "excluded" else location_status
+    for status, explanation in preference_checks(job, preferences, requirements):
+        reasons.append(explanation)
+        if status == "excluded" or (status == "review" and eligibility == "eligible"):
+            eligibility = status
     primary = [match for match in matches if match.requirement.priority in {"core", "required"}
                and match.requirement.kind in {"skill", "responsibility"} and not match.requirement.transferable]
     duties = [match for match in matches if match.requirement.priority == "duties" and not match.requirement.transferable]
