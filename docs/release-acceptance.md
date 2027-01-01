@@ -1,6 +1,6 @@
 # Release acceptance and account setup
 
-RoleTenon remains a development preview until the native trust, integration and acceptance gates below pass. The project works independently of the personal application edition. Its default workspace is empty and the source contains only fictional test profiles.
+RoleTenon remains a development preview until the native trust and acceptance gates below pass. The project works independently of the personal application edition. Its default workspace is empty and the source contains only fictional test profiles.
 
 ## Required owner actions
 
@@ -8,8 +8,6 @@ RoleTenon remains a development preview until the native trust, integration and 
 |---|---|---|
 | macOS Developer ID | Deferred. Enrollment and account verification can resume when the project is ready for signed Mac distribution. | Prepare the Developer ID certificate and notarization key, then sign, notarize and staple both architectures. |
 | Windows code signing | SignPath Foundation selected. Complete account MFA, project admission and manual release signing approvals. | Supply the project information, configure the signing policies, build the executable and installer, verify timestamped Authenticode and distribute the authenticated artifacts. |
-| Gmail | Sign in to an owner-controlled Google Cloud project, select a public support address and satisfy Google's app verification steps. Approve the real test account consent. | Configure desktop OAuth, prepare scope justification, privacy links and consent demonstration, verify real read-only ingestion and disconnect, then ship the approved public client. |
-| Outlook | Sign in to an owner-controlled Entra tenant, authorize public desktop registration and consent using a test mailbox. Organizational tenants may require additional administrator or verified-publisher approval. | Configure delegated permissions, test sign-in, refresh, search and disconnect, then include the public application ID. |
 | Native acceptance | Provide access to an Intel Mac and an Apple Silicon Mac, or testers who can run the acceptance checklist. | Conduct cold install, genuine Gatekeeper and window checks, supported OS and accessibility checks, offline and model paths, update/recovery, and uninstall. |
 
 The daily source observation needs two separate seven-day windows. It runs in GitHub Actions without any installed application, personal mailbox or developer account intervention. A human reviewer is needed to independently judge a sample of generated documents. Use only fictional sample applications for this review.
@@ -32,7 +30,9 @@ python packaging/sign_manifest.py --version VERSION --tag vVERSION --build COMMI
 
 Only publish the stable release after the native trust and acceptance results have been recorded. The updater validates the signature, release identity, platform, installer name, SHA-256, native trust and the exact version approved by the user. A consistent database checkpoint is created locally before the installer is opened. The application installer preserves the workspace. Previously downloaded trusted installers with a compatible schema can be reinstalled from Settings. For explicit checkpoint recovery, close the desktop and run the launcher with `--recover-checkpoint CHECKPOINT_FILENAME` and the appropriate data directory if it differs from the default. The recovery retains the current database first. Full signed native rollback still requires acceptance testing.
 
-## Mail provider registration
+## Optional mail provider registration
+
+Shared mailbox OAuth clients are outside the 1.0 acceptance requirements. Users may import EML files directly or use a supported desktop client registration they control. Provider-denied consent prevents connecting that mailbox; all other application workflows remain available. A shared client can be added in a later release after the applicable registration and real-account tests.
 
 Google: create a desktop OAuth client and enable Gmail API, request `https://www.googleapis.com/auth/gmail.readonly`, configure the application home and privacy links under the verified project domain, and select a support address. Use the displayed IPv4 loopback redirect and PKCE. Job alert import is opt-in, reads recent matching messages, extracts public posting links and verifies supported employer feeds. Mail contents and tokens stay on the device and the credential vault; no application-operated mailbox backend exists. Google determines whether the scope use case is approved and whether any further security verification is required. See [Google OAuth desktop apps](https://developers.google.com/identity/protocols/oauth2/native-app) and [restricted scope verification](https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification).
 
@@ -46,7 +46,7 @@ The packaged `oauth_clients.json` remains empty until the provider-approved publ
 - [ ] Cold installed application window on supported Windows and both Mac architectures, real Gatekeeper/SmartScreen, older supported OS and scaled display checks.
 - [ ] Offline profile, manual role, editable resume, Interests, cover letter, application tracking and archive, plus model path and cancellation on reference devices.
 - [ ] Native signed update and rollback with application records and saved documents intact.
-- [ ] Provider-approved Gmail and Outlook public clients and real-account consent/refresh/disconnect tests.
+- [x] Optional email alert workflow supports EML import and user-configured OAuth with local credential storage, disconnect and fixture-based consent/refresh tests. Shared client registration and real-account provider acceptance are optional future integration work.
 - [ ] Two independent seven-day public-source observation windows with at least 30 employers, 95% coverage and less than 1% duplicate leakage. Report unavailable sources separately.
 - [x] Fictional fit holdout of 648 comparisons across six technology families and three experience bands. Top-10 precision was 100%, with zero authored hard blockers at 80 or above. The development preview scored 40 of 42 strong labels at 80 or above; the subsequent cloud-occupation correction recovered the remaining two without introducing a blocker escape.
 - [x] Deterministic fictional document holdout of 48 Verified and Rewrite PDFs, including technical, retail, office and transferable service roles. All 48 passed geometry and source-fidelity checks, included Interests, and covered all authored leading priorities in selected experience and the PDF. The slowest render and preparation was 0.22 seconds on the Windows reference device.

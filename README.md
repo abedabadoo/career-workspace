@@ -12,7 +12,7 @@ Open an opportunity in the resume workspace or paste a posting. Adjust ranked pr
 
 The optional local model chooser inspects CPU, memory, graphics and free disk space. It compares pinned Qwen and Ministral GGUF models and provides a local calibration test. Model downloads are opt-in, resumable and checked against published SHA-256 hashes. Managed inference uses a private loopback llama.cpp process with memory and time limits. An explicitly tested user-owned compatible endpoint is also available for manual writing. Offline writing is available throughout.
 
-Cover letters are prepared manually from a saved opportunity or the resume editor. Settings include selective password-encrypted archives, private-folder application synchronization, EML import, advanced read-only mailbox connections using a registered desktop OAuth client, and Chrome companion pairing. Native development packaging targets Windows x64, Intel macOS and Apple Silicon. A signed stable installer and provider-approved public mailbox client remain release requirements.
+Cover letters are prepared manually from a saved opportunity or the resume editor. Settings include selective password-encrypted archives, private-folder application synchronization, EML import, advanced read-only mailbox connections using a registered desktop OAuth client, and Chrome companion pairing. Native development packaging targets Windows x64, Intel macOS and Apple Silicon. A signed stable installer remains a release requirement. Mail integrations are optional; manual EML import and user-registered desktop clients are available. Provider consent policies determine whether a mailbox can be connected.
 
 ## Run locally
 
