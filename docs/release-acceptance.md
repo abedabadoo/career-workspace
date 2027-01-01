@@ -1,8 +1,8 @@
 # Release acceptance and account setup
 
-RoleTenon remains a development preview until the native trust and acceptance gates below pass. The project works independently of the personal application edition. Its default workspace is empty and the source contains only fictional test profiles.
+RoleTenon 1.0 is the first public, manually installed release. The checklist records verified results and the open work for trusted installers and broader field acceptance. The project works independently of the personal application edition. Its default workspace is empty and the source contains only fictional test profiles.
 
-## Required owner actions
+## Owner actions for trusted distribution and further acceptance
 
 | Requirement | Owner action | Maintainer follow-through |
 |---|---|---|
@@ -28,7 +28,7 @@ Keep signing secrets in the authorized account or protected environment. Never p
 python packaging/sign_manifest.py --version VERSION --tag vVERSION --build COMMIT_SHA --artifacts VERIFIED_ARTIFACTS --signing-key SECURE_LOCAL_KEY
 ```
 
-Only publish the stable release after the native trust and acceptance results have been recorded. The updater validates the signature, release identity, platform, installer name, SHA-256, native trust and the exact version approved by the user. A consistent database checkpoint is created locally before the installer is opened. The application installer preserves the workspace. Previously downloaded trusted installers with a compatible schema can be reinstalled from Settings. For explicit checkpoint recovery, close the desktop and run the launcher with `--recover-checkpoint CHECKPOINT_FILENAME` and the appropriate data directory if it differs from the default. The recovery retains the current database first. Full signed native rollback still requires acceptance testing.
+Only offer installation through the authenticated updater after the native trust and acceptance results have been recorded. The updater validates the signature, release identity, platform, installer name, SHA-256, native trust and the exact version approved by the user. A consistent database checkpoint is created locally before the installer is opened. The application installer preserves the workspace. Previously downloaded trusted installers with a compatible schema can be reinstalled from Settings. For explicit checkpoint recovery, close the desktop and run the launcher with `--recover-checkpoint CHECKPOINT_FILENAME` and the appropriate data directory if it differs from the default. The recovery retains the current database first. Full signed native rollback still requires acceptance testing.
 
 ## Optional mail provider registration
 
@@ -40,7 +40,7 @@ Microsoft: register a public mobile/desktop client supporting personal and organ
 
 The packaged `oauth_clients.json` remains empty until the provider-approved public client IDs are available. The advanced bring-your-own-client and EML features remain available. After registration, add only public installed-client metadata approved for distribution; real mailbox credentials are never bundled.
 
-## Acceptance checklist
+## Acceptance checklist and outstanding follow-up
 
 - [ ] Trusted timestamped Windows x64 installer and application; notarized, stapled Intel and Apple Silicon application and DMG.
 - [ ] Cold installed application window on supported Windows and both Mac architectures, real Gatekeeper/SmartScreen, older supported OS and scaled display checks.
@@ -53,7 +53,8 @@ The packaged `oauth_clients.json` remains empty until the provider-approved publ
 - [x] Optional search preference conflicts and explicit profile JSON portability exercised with fictional data. A local compatible endpoint fixture passed the UI connection test, a complete manual resume draft, and disconnect; no endpoint request occurred before explicit configuration. Automatic drafts use offline writing when an endpoint is selected.
 - [ ] Independent review of varied source-based resume samples for relevant content and evidence fidelity, including sparse and transferable career profiles.
 - [ ] Full Fast/Balanced/Quality model comparison on validated reference hardware, including memory, time and document coverage.
-- [ ] Final release privacy audit, dependency and package verification, signed manifest and distribution links.
+- [ ] Signed native manifest and trusted installer distribution.
+- [x] Version 1.0 manual download route uses public native-build receipts, SHA-256 checksums, dependency inventories and the public-source privacy audit.
 
 The eight-case model holdout on a Windows Vulkan reference device produced 4/8 faithful rewrites and 5/8 relevant examples with Qwen 2B, and 8/8 on both measures with Qwen 4B. The 8B Vulkan attempt was blocked by the device's current safe memory budget. The same eight cases on hosted Windows CPU runners succeeded with Ministral 8B (8/8 faithful rewrites, 7/8 relevant examples, mean 33 seconds and peak resident memory 9.87 GiB) and Qwen 4B (8/8 faithful rewrites, 7/8 relevant examples, mean 14.4 seconds and peak resident memory 4.76 GiB). The CPU and Vulkan timings reflect different devices. CPU/unified-memory estimates now include conservative overhead based on these results.
 

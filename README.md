@@ -1,10 +1,10 @@
 # RoleTenon
 
-RoleTenon (formerly Career Workspace in early previews) is an independent, local-first open-source job search and resume application. It is currently an early development build.
+RoleTenon (formerly Career Workspace in early previews) is an independent, local-first open-source job search and resume application. Version 1.0 is the first public release.
 
-## Development status
+## RoleTenon 1.0
 
-Development build 0.0.9 includes an isolated local workspace, resumable onboarding, reviewed PDF/DOCX and profile JSON import, local application tracking, job qualification assessment and an editable resume workflow. The application starts with an empty profile.
+Version 1.0.0 includes an isolated local workspace, resumable onboarding, reviewed PDF/DOCX and profile JSON import, local application tracking, job qualification assessment and an editable resume workflow. The application starts with an empty profile.
 
 Configure employer boards in Settings, or choose from the technology starter catalog. Start a single search or enable background monitoring. Greenhouse, Lever (including Europe), and Ashby are supported through their published job feeds. The app records source outcomes, applies local job preferences, and preserves posting dates when they can be established. Each reviewed posting shows qualifications, supporting profile evidence and gaps. Posting recency affects opportunity order independently of qualification fit.
 
@@ -12,7 +12,7 @@ Open an opportunity in the resume workspace or paste a posting. Adjust ranked pr
 
 The optional local model chooser inspects CPU, memory, graphics and free disk space. It compares pinned Qwen and Ministral GGUF models and provides a local calibration test. Model downloads are opt-in, resumable and checked against published SHA-256 hashes. Managed inference uses a private loopback llama.cpp process with memory and time limits. An explicitly tested user-owned compatible endpoint is also available for manual writing. Offline writing is available throughout.
 
-Cover letters are prepared manually from a saved opportunity or the resume editor. Settings include selective password-encrypted archives, private-folder application synchronization, EML import, advanced read-only mailbox connections using a registered desktop OAuth client, and Chrome companion pairing. Native development packaging targets Windows x64, Intel macOS and Apple Silicon. A signed stable installer remains a release requirement. Mail integrations are optional; manual EML import and user-registered desktop clients are available. Provider consent policies determine whether a mailbox can be connected.
+Cover letters are prepared manually from a saved opportunity or the resume editor. Settings include selective password-encrypted archives, private-folder application synchronization, EML import, advanced read-only mailbox connections using a registered desktop OAuth client, and Chrome companion pairing. [Download RoleTenon](https://github.com/abedabadoo/career-workspace/releases/latest) for Windows x64, Intel macOS or Apple Silicon. Version 1.0 installers are unsigned and available by manual download. Native signing and additional device verification are ongoing; authenticated in-app installation remains limited to trusted signed packages. Mail integrations are optional; manual EML import and user-registered desktop clients are available. Provider consent policies determine whether a mailbox can be connected.
 
 ## Run locally
 

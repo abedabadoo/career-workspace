@@ -90,11 +90,27 @@ class Updater:
                 response.raise_for_status()
                 channel = self.preferences()["channel"]
                 candidates = []
+                manual_releases = []
+                system, arch = platform.system(), architecture(platform.machine())
                 for release in response.json():
                     if release.get("draft") or (channel == "stable" and release.get("prerelease")):
                         continue
                     assets = {item["name"]: item["browser_download_url"] for item in release.get("assets", [])}
                     if not {"manifest.json", "manifest.sig"} <= assets.keys():
+                        tag = release.get("tag_name", "")
+                        version = tag.removeprefix("v")
+                        if (system, arch) not in {("Windows", "x64"), ("Darwin", "x64"), ("Darwin", "arm64")}:
+                            continue
+                        if not re.fullmatch(r"v\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)\.\d+)?", tag):
+                            continue
+                        newer = version_key(version) > version_key(VERSION)
+                        if channel == "stable" and "-" in version:
+                            continue
+                        suffix = f"windows-{arch}-setup.exe" if system == "Windows" else f"macos-{arch}.dmg"
+                        filename = f"RoleTenon-{version}-{suffix}"
+                        expected = f"https://github.com/{REPOSITORY}/releases/download/{tag}/{filename}"
+                        if newer and not {"manifest.json", "manifest.sig"} & assets.keys() and assets.get(filename) == expected:
+                            manual_releases.append(version)
                         continue
                     tag = release["tag_name"]
                     prefix = f"https://github.com/{REPOSITORY}/releases/download/{tag}/"
@@ -115,6 +131,12 @@ class Updater:
                     self.workspace.save_setting("verified_update", item)
                     return {"available": True, "version": item["version"], "sha256": item["sha256"],
                             "message": f"Verified release {item['version']} is available."}
+                if manual_releases:
+                    version = max(manual_releases, key=version_key)
+                    self.workspace.save_setting("verified_update", None)
+                    return {"available": False, "manual_version": version,
+                            "manual_url": f"https://github.com/{REPOSITORY}/releases/tag/v{version}",
+                            "message": f"Version {version} is available for manual download. A verified installer is pending."}
         except (httpx.HTTPError, ValueError, WorkspaceError) as exc:
             return {"available": False, "message": "The update channel could not be authenticated or reached. Retry later."}
         self.workspace.save_setting("verified_update", None)

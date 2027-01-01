@@ -158,3 +158,48 @@ def test_update_checkpoint_contains_profile(tmp_path):
     retained = updates.Updater(workspace).restore_checkpoint(checkpoint.name)
     assert workspace.profile()[0].name == "Jordan Morgan"
     assert b"Casey Rivers" in retained.read_bytes()
+
+
+def test_unsigned_update_is_manual_only(tmp_path, monkeypatch):
+    monkeypatch.setattr(updates.platform, "system", lambda: "Windows")
+    monkeypatch.setattr(updates, "architecture", lambda _: "x64")
+    tag = "v9.0.0"
+    filename = "RoleTenon-9.0.0-windows-x64-setup.exe"
+    prefix = f"https://github.com/{updates.REPOSITORY}/releases/download/{tag}/"
+    release = {"tag_name": tag, "assets": [{"name": filename, "browser_download_url": prefix + filename}]}
+
+    class Response:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return [release]
+
+    class Client:
+        def __init__(self, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def get(self, url, **kwargs):
+            assert url == f"https://api.github.com/repos/{updates.REPOSITORY}/releases"
+            return Response()
+
+    monkeypatch.setattr(updates.httpx, "Client", Client)
+    workspace = Workspace(tmp_path / "workspace")
+    updater = updates.Updater(workspace)
+    result = updater.check()
+    assert result["available"] is False
+    assert result["manual_url"] == f"https://github.com/{updates.REPOSITORY}/releases/tag/{tag}"
+    assert workspace.setting("verified_update", None) is None
+    with pytest.raises(WorkspaceError, match="No newer verified installer"):
+        updater.install("9.0.0", "a" * 64)
+    release["assets"][0]["browser_download_url"] = "https://example.invalid/setup.exe"
+    assert "manual_url" not in updater.check()
+    release["assets"][0]["browser_download_url"] = prefix + filename
+    release["assets"].append({"name": "manifest.json", "browser_download_url": prefix + "manifest.json"})
+    assert "manual_url" not in updater.check()

@@ -698,7 +698,11 @@ async function checkUpdates() {
   selectedUpdate = result.available ? result : null;
   $("updateStatus").textContent = result.message;
   $("installUpdate").hidden = !result.available;
-  if (result.available && currentView !== "settings") showView("settings");
+  const manual = $("manualUpdate");
+  manual.hidden = !result.manual_url;
+  if (result.manual_url) manual.href = result.manual_url;
+  else manual.removeAttribute("href");
+  if ((result.available || result.manual_url) && currentView !== "settings") showView("settings");
   notify(result.message);
 }
 

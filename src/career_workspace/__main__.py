@@ -1,4 +1,4 @@
-"""Public development launcher with an isolated loopback port."""
+"""Public desktop launcher with an isolated loopback port."""
 from __future__ import annotations
 
 import argparse
@@ -45,7 +45,7 @@ class DesktopBridge:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="RoleTenon development launcher")
+    parser = argparse.ArgumentParser(description="RoleTenon")
     parser.add_argument("--data-dir", type=Path, default=default_data_dir())
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--browser", action="store_true", help="Open in the default browser")
